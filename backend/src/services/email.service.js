@@ -93,36 +93,62 @@ const obtenerTransporte = () => {
     return transporte;
 };
 
+// Los dos correos con codigo (verificar el correo al registrarse y recuperar la
+// contraseña) tienen la misma forma y cambian solo los textos, que son siempre fijos.
+//
 // El correo no lleva el nombre de la persona ni ningun otro texto del formulario, a
 // proposito. Todavia no se sabe si la casilla es de quien se esta registrando: si el
 // correo repitiera lo que escribio, registrarse con la direccion de otro serviria para
-// mandarle un texto propio desde la cuenta de ATuPuerta.
-const armarCorreo = ({ codigo, minutos }) => {
+// mandarle un texto propio desde la cuenta de ATuPuerta. En la recuperacion pasa lo
+// mismo: alguien puede pedir el codigo con el correo de otra persona.
+const armarCorreoConCodigo = ({ codigo, minutos, asunto, titulo, introTexto, introHtml, pantalla, aviso }) => {
     // EMAIL_CODIGO_MINUTOS puede valer 1
     const vigencia = `${minutos} ${minutos === 1 ? 'minuto' : 'minutos'}`;
 
     return {
-        subject: `${codigo} es tu código de ATuPuerta`,
+        subject: asunto,
         text: [
             'Hola:',
             '',
-            `Tu código para terminar de crear tu cuenta en ATuPuerta es ${codigo}`,
+            introTexto,
             '',
-            `Vence en ${vigencia}. Ingresalo en la pantalla "Verificá tu correo".`,
+            `Vence en ${vigencia}. Ingresalo en la pantalla "${pantalla}".`,
             '',
-            'Si no fuiste vos, ignorá este correo: sin el código no se crea ninguna cuenta.'
+            aviso
         ].join('\n'),
         html: `
 <div style="font-family: Arial, Helvetica, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; color: #111827;">
   <p style="margin: 0 0 4px; font-size: 13px; letter-spacing: 2px; color: #1d6a3a; font-weight: bold;">ATUPUERTA</p>
-  <h1 style="margin: 0 0 16px; font-size: 22px;">Verificá tu correo</h1>
-  <p style="margin: 0 0 16px; line-height: 1.5;">Tu código para terminar de crear tu cuenta es:</p>
+  <h1 style="margin: 0 0 16px; font-size: 22px;">${titulo}</h1>
+  <p style="margin: 0 0 16px; line-height: 1.5;">${introHtml}</p>
   <p style="margin: 0 0 16px; padding: 16px; border-radius: 12px; background: #eafcf1; color: #1d6a3a; font-size: 32px; font-weight: bold; letter-spacing: 8px; text-align: center;">${codigo}</p>
-  <p style="margin: 0 0 16px; line-height: 1.5;">Vence en ${vigencia}. Ingresalo en la pantalla "Verificá tu correo".</p>
-  <p style="margin: 0; font-size: 13px; line-height: 1.5; color: #6b7280;">Si no fuiste vos, ignorá este correo: sin el código no se crea ninguna cuenta.</p>
+  <p style="margin: 0 0 16px; line-height: 1.5;">Vence en ${vigencia}. Ingresalo en la pantalla "${pantalla}".</p>
+  <p style="margin: 0; font-size: 13px; line-height: 1.5; color: #6b7280;">${aviso}</p>
 </div>`.trim()
     };
 };
+
+const armarCorreo = ({ codigo, minutos }) => armarCorreoConCodigo({
+    codigo,
+    minutos,
+    asunto: `${codigo} es tu código de ATuPuerta`,
+    titulo: 'Verificá tu correo',
+    introTexto: `Tu código para terminar de crear tu cuenta en ATuPuerta es ${codigo}`,
+    introHtml: 'Tu código para terminar de crear tu cuenta es:',
+    pantalla: 'Verificá tu correo',
+    aviso: 'Si no fuiste vos, ignorá este correo: sin el código no se crea ninguna cuenta.'
+});
+
+const armarCorreoRecuperacion = ({ codigo, minutos }) => armarCorreoConCodigo({
+    codigo,
+    minutos,
+    asunto: `${codigo} es tu código para recuperar tu contraseña de ATuPuerta`,
+    titulo: 'Recuperá tu contraseña',
+    introTexto: `Tu código para recuperar la contraseña de tu cuenta de ATuPuerta es ${codigo}`,
+    introHtml: 'Tu código para recuperar tu contraseña es:',
+    pantalla: 'Recuperar la contraseña',
+    aviso: 'Si no fuiste vos, ignorá este correo: tu contraseña sigue igual.'
+});
 
 // Manda el codigo de verificacion. No devuelve nada: si el correo no sale, tira.
 //
@@ -139,18 +165,44 @@ const enviarCodigoVerificacion = async ({ email, codigo, minutos }) => {
         return;
     }
 
-    await obtenerTransporte().sendMail({
-        from: process.env.EMAIL_REMITENTE || `ATuPuerta <${process.env.SMTP_USER}>`,
-        // Como objeto y no como texto: a un texto Nodemailer lo parsea como una lista de
-        // direcciones con nombre, y la validacion del registro deja pasar cosas como
-        // TEXTO<otra@direccion.com> o direccion(TEXTO)@dominio.com. Parseadas, el correo
-        // le llegaria a esa otra direccion con TEXTO como nombre del destinatario: un
-        // texto que elige quien se registra, justo lo que armarCorreo evita. Como objeto,
-        // todo lo escrito es UNA sola direccion (a lo raro Nodemailer lo pone entre
-        // comillas): ya no es la casilla de nadie y el servidor de correo la rechaza.
-        to: { address: email },
-        ...armarCorreo({ codigo, minutos })
-    });
+    await mandarPorSmtp(email, armarCorreo({ codigo, minutos }));
 };
 
-module.exports = { verificacionActiva, enviaCorreos, exponeCodigo, enviarCodigoVerificacion };
+// Manda el codigo para recuperar la contraseña. Mismas reglas que enviarCodigoVerificacion:
+// no devuelve nada, si el correo no sale tira, y se llama FUERA de cualquier transaccion.
+//
+// email es siempre el de la cuenta (usuarios.email), no el que se escribio al pedir el
+// codigo: la base no distingue mayusculas ni tildes, y mandarlo a lo tipeado le entregaria
+// la cuenta a quien escribio una direccion parecida que si es suya.
+//
+// Fuera de smtp el codigo sale solo por esta consola, tambien con mock: a diferencia del
+// registro, no viaja en la respuesta. Con codigo_mock, quien llegue a la API podria
+// cambiarle la contraseña a cualquier cuenta con solo saber el correo.
+const enviarCodigoRecuperacion = async ({ email, codigo, minutos }) => {
+    if (!enviaCorreos()) {
+        if (MODO === 'consola') {
+            console.log(`\n[email consola] Código para recuperar la contraseña de ${email} (vale ${minutos} min):\n\n        ${codigo}\n`);
+        } else {
+            console.log(`[email ${MODO}] Código para recuperar la contraseña de ${email}: ${codigo}`);
+        }
+        return;
+    }
+
+    await mandarPorSmtp(email, armarCorreoRecuperacion({ codigo, minutos }));
+};
+
+// El envio por SMTP, comun a los dos correos con codigo
+const mandarPorSmtp = (email, contenido) => obtenerTransporte().sendMail({
+    from: process.env.EMAIL_REMITENTE || `ATuPuerta <${process.env.SMTP_USER}>`,
+    // Como objeto y no como texto: a un texto Nodemailer lo parsea como una lista de
+    // direcciones con nombre, y la validacion del registro deja pasar cosas como
+    // TEXTO<otra@direccion.com> o direccion(TEXTO)@dominio.com. Parseadas, el correo
+    // le llegaria a esa otra direccion con TEXTO como nombre del destinatario: un
+    // texto que elige quien se registra, justo lo que armarCorreoConCodigo evita. Como
+    // objeto, todo lo escrito es UNA sola direccion (a lo raro Nodemailer lo pone entre
+    // comillas): ya no es la casilla de nadie y el servidor de correo la rechaza.
+    to: { address: email },
+    ...contenido
+});
+
+module.exports = { verificacionActiva, enviaCorreos, exponeCodigo, enviarCodigoVerificacion, enviarCodigoRecuperacion };

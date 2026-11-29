@@ -54,6 +54,22 @@ const limitadorAutenticacion = rateLimit({
     handler: responderLimite("Demasiados intentos fallidos. Esperá unos minutos y volvé a intentar")
 });
 
+// Para confirmar la recuperacion de la contraseña (POST /api/recuperarContrasena/
+// confirmar), que es donde se prueban los codigos.
+//
+// Misma regla que limitadorAutenticacion (cuenta solo los intentos FALLIDOS), pero con su
+// propio contador: quien se olvido la contraseña suele venir de fallar varios logins, y
+// si el contador fuera el mismo quedaria bloqueado justo cuando mas necesita recuperarla.
+// Al reves, cada codigo mal tipeado le gastaria intentos de login.
+const limitadorRecuperacion = rateLimit({
+    windowMs: ventanaMs(),
+    limit: numeroDelEntorno('RATE_LIMIT_LOGIN_MAX', 10),
+    skipSuccessfulRequests: true,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    handler: responderLimite("Demasiados intentos fallidos. Esperá unos minutos y volvé a intentar")
+});
+
 // Para las preguntas al Portero, el asistente de ayuda. En modo rag cada pregunta es una
 // llamada a Gemini, que tiene un cupo por minuto y por dia: cuentan todas las preguntas,
 // no solo las fallidas, porque lo que se gasta es el cupo.
@@ -87,4 +103,4 @@ const limitadorEnvioCodigos = rateLimit({
     handler: responderLimite("Pediste demasiados códigos. Esperá unos minutos y volvé a intentar")
 });
 
-module.exports = { limitadorGeneral, limitadorAutenticacion, limitadorAyuda, limitadorEnvioCodigos };
+module.exports = { limitadorGeneral, limitadorAutenticacion, limitadorRecuperacion, limitadorAyuda, limitadorEnvioCodigos };

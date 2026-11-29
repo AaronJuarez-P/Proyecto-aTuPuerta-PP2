@@ -103,6 +103,17 @@
     font-size: 0.9rem;
   }
 
+  /* Aviso de que la contraseña ya cambió. Los colores salen de .aviso-form-ok (Comunes.css) */
+  .login-exito {
+    margin-bottom: 20px;
+  }
+
+  /* "¿Olvidaste tu contraseña?", pegado debajo del campo de la contraseña */
+  .login-olvido {
+    margin: -8px 0 20px;
+    text-align: right;
+  }
+
   .login-link-boton {
     padding: 0;
     border: none;

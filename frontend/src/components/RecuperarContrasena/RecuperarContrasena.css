@@ -1,0 +1,76 @@
+/* Recuperar la contraseña. Lo muestra Login dentro de su tarjeta: los campos, los avisos y
+   el botón salen de Comunes.css, y acá va solo lo propio, acotado a .recuperar-contrasena.
+   Es el mismo aspecto que el paso del código de VerificarCorreo. */
+
+.recuperar-contrasena .recuperar-texto {
+  color: var(--ink-soft);
+}
+
+/* Un correo largo no tiene que desbordar la tarjeta */
+.recuperar-contrasena .recuperar-texto strong {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+/* El código es lo primero que hay que mirar y tipear en este paso: va grande, con la
+   letra de los títulos y los dígitos separados. */
+.recuperar-contrasena .recuperar-codigo input {
+  padding: 12px 8px;
+  font-family: var(--display);
+  font-size: clamp(1.5rem, 7vw, 2rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.4em;
+  /* letter-spacing también deja espacio después del último dígito: sin esto el código
+     queda corrido a la izquierda del centro */
+  text-indent: 0.4em;
+  text-align: center;
+}
+
+/* Mismo aspecto que el aviso de modo de prueba de VerificarCorreo y el simulador de
+   pago: lo que el front muestra solo porque el backend está en modo de prueba */
+.recuperar-contrasena .recuperar-prueba {
+  padding: 14px 16px;
+  border: 1px dashed var(--accent);
+  border-radius: 12px;
+  background: #fff7ed;
+  color: #9a3412;
+  font-size: 0.9rem;
+}
+
+/* Reenviar, usar otro correo y volver: acciones de segundo plano, con forma de enlace */
+.recuperar-contrasena .recuperar-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 16px;
+}
+
+.recuperar-contrasena .recuperar-enlace {
+  padding: 8px 0;
+  border: none;
+  background: none;
+  color: var(--brand);
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  /* Para que la cuenta regresiva no mueva el texto al cambiar de número */
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.recuperar-contrasena .recuperar-enlace-suave {
+  color: var(--ink-soft);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.recuperar-contrasena .recuperar-enlace:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.recuperar-contrasena .recuperar-enlace:disabled {
+  color: var(--muted);
+  text-decoration: none;
+  cursor: not-allowed;
+}

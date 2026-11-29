@@ -531,6 +531,38 @@ CREATE TABLE registros_pendientes (
 ) ENGINE=InnoDB;
 
 -- =====================================================================
+-- RECUPERACIONES_CONTRASENA (recuperar la contraseña con un código por correo)
+--
+-- POST /api/recuperarContrasena guarda acá el código de 6 dígitos que manda al
+-- correo de una cuenta activa, y POST /api/recuperarContrasena/confirmar lo
+-- compara y, si coincide, cambia usuarios.contrasena y borra la fila. Es el mismo
+-- esquema que registros_pendientes, pero acá la persona ya tiene cuenta.
+--
+--   * Una fila por cuenta (UNIQUE): pedir otro código reemplaza el anterior.
+--   * usuario_id tiene clave foránea con ON DELETE CASCADE: darle de baja a la
+--     cuenta se lleva el código pendiente. Sin el CASCADE, eliminar una cuenta
+--     con una recuperación a medias fallaría.
+--   * codigo_hash es un HMAC-SHA256 del código (64 caracteres en hexadecimal),
+--     con un prefijo propio: un código de verificación del registro no sirve acá.
+--     El código en texto plano no se guarda nunca.
+--   * intentos_fallidos, ultimo_envio_en, codigo_expira_en: igual que en
+--     registros_pendientes (5 intentos por código, un código por minuto, 15 min).
+--     DATETIME y no TIMESTAMP por la misma razón que allá.
+-- =====================================================================
+CREATE TABLE recuperaciones_contrasena (
+  id                 INT AUTO_INCREMENT PRIMARY KEY,
+  usuario_id         INT NOT NULL,
+  codigo_hash        CHAR(64)     NOT NULL,
+  codigo_expira_en   DATETIME     NOT NULL,
+  intentos_fallidos  TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  ultimo_envio_en    DATETIME     NULL,
+  created_at         TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_recuperaciones_contrasena_usuario (usuario_id),
+  CONSTRAINT fk_recuperaciones_contrasena_usuario FOREIGN KEY (usuario_id)
+    REFERENCES usuarios(id) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB;
+
+-- =====================================================================
 -- DATOS DE PRUEBA
 -- Contraseña en texto plano para TODOS los usuarios de prueba: Test1234!
 -- El valor almacenado es el hash bcrypt (costo 10) de esa contraseña, para que

@@ -4,6 +4,7 @@ import { useSesion } from '../../context/sesion'
 import { esRutaInterna, inicioDelRol } from '../../utils/roles'
 import Marca from '../../components/Marca/Marca'
 import VerificarCorreo from '../../components/VerificarCorreo/VerificarCorreo'
+import RecuperarContrasena from '../../components/RecuperarContrasena/RecuperarContrasena'
 import './Login.css'
 
 // El backend tiene un login por rol: cada uno abre esa sesión en la cuenta. El de
@@ -52,6 +53,11 @@ export default function Login() {
   // { email, contrasena } de alguien que se registró y nunca ingresó el código. Mientras
   // tenga algo, en lugar del formulario se muestra el paso "Verificá tu correo".
   const [verificacion, setVerificacion] = useState(null)
+  // true mientras en lugar del formulario se muestra "Recuperá tu contraseña". Como la
+  // verificación, no tiene ruta propia: así el correo ya escrito pasa de un lado al otro.
+  const [recuperacion, setRecuperacion] = useState(false)
+  // Aviso de que la contraseña ya cambió, para el formulario al que se vuelve
+  const [exito, setExito] = useState('')
 
   const { entrar, avisoSesion, limpiarAvisoSesion } = useSesion()
   const navigate = useNavigate()
@@ -62,6 +68,23 @@ export default function Login() {
   function cambiarRol(nuevoRol) {
     setRol(nuevoRol)
     setError('')
+    setExito('')
+  }
+
+  function abrirRecuperacion() {
+    setError('')
+    setExito('')
+    limpiarAvisoSesion()
+    setRecuperacion(true)
+  }
+
+  // La contraseña ya cambió: se vuelve al formulario con el correo cargado, para que solo
+  // falte escribir la nueva
+  function terminarRecuperacion(emailRecuperado) {
+    setRecuperacion(false)
+    setEmail(emailRecuperado)
+    setContrasena('')
+    setExito('Cambiaste tu contraseña. Iniciá sesión con la nueva.')
   }
 
   function usarCuenta(cuenta) {
@@ -75,6 +98,7 @@ export default function Login() {
   async function manejarLogin(evento) {
     evento.preventDefault()
     setError('')
+    setExito('')
     limpiarAvisoSesion()
 
     if (rol === 'comercio' && cuil.length !== 11) {
@@ -130,6 +154,28 @@ export default function Login() {
     )
   }
 
+  if (recuperacion) {
+    return (
+      <main className="login-page">
+        <section className="login-card">
+          <Link to="/" className="login-brand">
+            <Marca variante="clara" />
+          </Link>
+
+          <h1>Recuperá tu contraseña</h1>
+
+          <p className="login-description">Funciona con cualquier tipo de cuenta.</p>
+
+          <RecuperarContrasena
+            emailInicial={email.trim()}
+            alTerminar={terminarRecuperacion}
+            alVolver={() => setRecuperacion(false)}
+          />
+        </section>
+      </main>
+    )
+  }
+
   return (
     <main className="login-page">
       <section className="login-card">
@@ -146,6 +192,8 @@ export default function Login() {
         </p>
 
         {avisoSesion && <p className="login-aviso">{avisoSesion}</p>}
+
+        {exito && <p className="aviso-form aviso-form-ok login-exito" role="status">{exito}</p>}
 
         {!esAdministrador && (
           <div className="login-roles" role="tablist" aria-label="Rol">
@@ -189,6 +237,12 @@ export default function Login() {
               autoComplete="current-password"
               required
             />
+          </div>
+
+          <div className="login-olvido">
+            <button type="button" className="login-link-boton" onClick={abrirRecuperacion}>
+              ¿Olvidaste tu contraseña?
+            </button>
           </div>
 
           {rol === 'comercio' && (

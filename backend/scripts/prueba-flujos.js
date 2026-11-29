@@ -738,6 +738,62 @@ const main = async () => {
         await yaNoSeSirve(ultimoLogo.json?.datos?.comercio?.logo) && await yaNoSeSirve(ultimaFoto.json?.datos?.producto?.imagen));
 
     // -----------------------------------------------------------------------
+    seccion("Recuperar la contraseña");
+    // -----------------------------------------------------------------------
+    // El codigo NUNCA viaja en la respuesta (sale por la terminal del backend o por correo),
+    // asi que desde aca no se puede completar el cambio: se prueba todo lo que si se ve
+    // desde afuera. El camino completo se prueba leyendo el codigo de la terminal (ver
+    // "Recuperar la contraseña" en backend/readme.md). Usa su propio limitador, asi que
+    // estos fallos no gastan intentos de login.
+    //
+    // Con EMAIL_MODO=off (codigoPedro === null) no hay forma de mandar el codigo y los dos
+    // endpoints contestan 503.
+    const emailMaria = "maria.gomez@test.com";
+
+    if (codigoPedro === null) {
+        await esperar("pedir el codigo sin verificacion de correo (EMAIL_MODO=off)", "POST", "/recuperarContrasena",
+            { body: { email: emailMaria } }, 503);
+        await esperar("y confirmar tampoco", "POST", "/recuperarContrasena/confirmar",
+            { body: { email: emailMaria, codigo: "123456", contrasena_nueva: "Clave12345" } }, 503);
+    } else {
+        const conCuenta = await esperar("pedir el codigo de una cuenta que existe", "POST", "/recuperarContrasena",
+            { body: { email: emailMaria } }, 202,
+            (datos) => datos.modo_prueba === true && datos.minutos_vigencia > 0 && datos.segundos_reenvio > 0);
+        const sinCuenta = await esperar("pedir el de un correo sin cuenta", "POST", "/recuperarContrasena",
+            { body: { email: "nadie@test.com" } }, 202);
+
+        // Lo unico que cambia es el correo que se repite: no sirve para averiguar que
+        // correos tienen cuenta
+        const sinEmail = (respuesta) => JSON.stringify({ ...respuesta.json?.datos, email: undefined });
+        verificar("las dos respuestas son iguales salvo el correo (no delata quien tiene cuenta)",
+            sinEmail(conCuenta) === sinEmail(sinCuenta),
+            `${sinEmail(conCuenta)} contra ${sinEmail(sinCuenta)}`);
+        verificar("el codigo no viaja en ninguna de las dos",
+            [conCuenta, sinCuenta].every((respuesta) => !/\d{6}/.test(JSON.stringify(respuesta.json)) && !("codigo_mock" in (respuesta.json?.datos ?? {}))));
+
+        await esperar("pedir otro enseguida (en la espera) contesta lo mismo", "POST", "/recuperarContrasena",
+            { body: { email: emailMaria } }, 202,
+            (datos) => datos.modo_prueba === true && datos.segundos_reenvio > 0);
+        await esperar("un correo mal escrito", "POST", "/recuperarContrasena", { body: { email: "no-es-un-correo" } }, 400);
+        await esperar("sin correo", "POST", "/recuperarContrasena", { body: {} }, 400);
+
+        await esperar("un codigo incorrecto", "POST", "/recuperarContrasena/confirmar",
+            { body: { email: emailMaria, codigo: "000000", contrasena_nueva: "Clave12345" } }, 400,
+            (datos) => datos.intentos_restantes === 4);
+        await esperar("un codigo para un correo sin cuenta contesta el generico", "POST", "/recuperarContrasena/confirmar",
+            { body: { email: "nadie@test.com", codigo: "000000", contrasena_nueva: "Clave12345" } }, 400,
+            (datos) => datos.intentos_restantes === undefined && datos.mensaje.includes("no es correcto o venció"));
+        await esperar("un codigo con formato invalido", "POST", "/recuperarContrasena/confirmar",
+            { body: { email: emailMaria, codigo: "12ab56", contrasena_nueva: "Clave12345" } }, 400);
+        await esperar("una contraseña nueva muy corta", "POST", "/recuperarContrasena/confirmar",
+            { body: { email: emailMaria, codigo: "000000", contrasena_nueva: "corta" } }, 400);
+        await esperar("faltan campos", "POST", "/recuperarContrasena/confirmar", { body: { email: emailMaria } }, 400);
+
+        // Ninguno de los intentos de arriba toco la contraseña
+        await login("/inicioSesion", { email: emailMaria, contrasena: CONTRASENA });
+    }
+
+    // -----------------------------------------------------------------------
     seccion("Semana 14 - Limite de intentos (va ultimo: bloquea los logins un rato)");
     // -----------------------------------------------------------------------
     let limitado = false;

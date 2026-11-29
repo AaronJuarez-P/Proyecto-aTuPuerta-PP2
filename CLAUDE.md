@@ -84,6 +84,7 @@ Cuentas de la semilla, todas con contraseña `Test1234!`: `maria.gomez@test.com`
 - `usuarios` solo tiene cuentas verificadas: los logins, `validarSesion` y el panel no saben nada de la verificación. Es la única puerta de entrada de un correo nuevo, porque los registros de comercio y repartidor agregan un perfil a una cuenta que ya existe.
 - Verificar y reenviar piden email **y contraseña** además del código, y contestan el mismo `401` genérico de los logins. El código se guarda como HMAC (`services/verificacion.service.js`), nunca en texto plano.
 - Lo que registre un cliente por la API (una prueba, una guía) tiene que hacer los dos pasos o correr con `EMAIL_MODO=off`.
+- **Recuperar la contraseña** (`POST /api/recuperarContrasena` y `/confirmar`, `recuperacion.controller.js`) reusa el mismo esquema con la tabla `recuperaciones_contrasena`. A diferencia del registro, el código **nunca** viaja en la respuesta, tampoco con `mock`: sale por la terminal del backend o por correo. El pedido contesta siempre el mismo `202`, exista o no la cuenta, y el código va al email guardado (la base no distingue tildes ni mayúsculas). Confirmar tiene su propio limitador (`limitadorRecuperacion`) y con `EMAIL_MODO=off` ambos contestan `503`. No cierra las sesiones abiertas.
 
 **Tiempo real.** `services/tiemporeal.service.js` es el transporte (handshake, salas `pedido:<id>`, emisión) y `services/seguimiento.service.js` es el negocio (autorización, ETA y su caché), compartido con el endpoint REST. Funciona con una sola instancia, porque las salas viven en memoria.
 

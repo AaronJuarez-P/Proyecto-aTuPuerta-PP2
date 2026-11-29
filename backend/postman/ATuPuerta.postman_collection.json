@@ -64,6 +64,10 @@
       "value": ""
     },
     {
+      "key": "codigo_recuperacion",
+      "value": ""
+    },
+    {
       "key": "token_vivero",
       "value": ""
     },
@@ -477,6 +481,81 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"cuenta creada\", () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Recuperar contraseña: pedir código",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/recuperarContrasena",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"ana.lopez@test.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Primer paso de recuperar la contraseña: manda un código de 6 dígitos al correo de la cuenta. Funciona con cualquier cuenta activa. Correr después de `Verificar correo`, que crea a Ana.\n\nContesta siempre el mismo `202`, haya o no una cuenta con ese correo, para que no sirva para averiguar cuáles existen.\n\n**El código NO viaja en la respuesta, tampoco con `EMAIL_MODO=mock`.** Hay que leerlo en la terminal del backend (el renglón `[email mock] Código para recuperar la contraseña de ana.lopez@test.com: ...`) y pegarlo en la variable de colección `codigo_recuperacion`; con `EMAIL_MODO=smtp` llega por correo.\n\nDentro del minuto desde el último código no manda otro (contesta lo mismo, y el anterior sigue valiendo). `400` si el correo falta o está mal escrito. `503` con `EMAIL_MODO=off`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const datos = pm.response.json().datos;",
+                  "pm.test(\"aceptado (202) y el código no viaja en la respuesta\", () => {",
+                  "    pm.response.to.have.status(202);",
+                  "    pm.expect(datos).to.not.have.property(\"codigo_mock\");",
+                  "    pm.expect(JSON.stringify(datos)).to.not.match(/\\d{6}/);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Recuperar contraseña: confirmar",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/recuperarContrasena/confirmar",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"ana.lopez@test.com\",\n  \"codigo\": \"{{codigo_recuperacion}}\",\n  \"contrasena_nueva\": \"Test1234!\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Segundo paso: con el código correcto cambia la contraseña (`200`) y borra el código, así que no sirve dos veces. No inicia sesión ni cierra las sesiones abiertas.\n\n`codigo` va como texto y lo toma de `{{codigo_recuperacion}}`: antes hay que pegarlo ahí desde la terminal del backend (ver `Recuperar contraseña: pedir código`). La contraseña nueva es la misma de siempre a propósito, para no romper los demás requests que usan a Ana; para ver el cambio de verdad, probá otra y volvé a iniciar sesión.\n\n`400` con el código incorrecto (con `intentos_restantes`), con las validaciones de formato, o \"El código no es correcto o venció\". `429` con los 5 intentos agotados: hay que pedir otro código. `503` con `EMAIL_MODO=off`. Tiene su propio límite de intentos fallidos, aparte del de los logins."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"contraseña cambiada\", () => pm.response.to.have.status(200));"
                 ]
               }
             }

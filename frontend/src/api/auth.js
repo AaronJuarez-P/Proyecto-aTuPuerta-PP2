@@ -86,6 +86,25 @@ export const reenviarCodigo = ({ email, contrasena }) =>
     token: null,
   })
 
+// Recuperar la contraseña: pide un código para el correo de una cuenta.
+//
+// Contesta siempre lo mismo (202), haya o no una cuenta con ese correo, para que no sirva
+// para averiguar cuáles existen: { mensaje, email, minutos_vigencia, segundos_reenvio,
+// modo_prueba }. El código NUNCA viene en la respuesta: llega por correo o, con
+// EMAIL_MODO=mock, sale por la terminal del backend (modo_prueba avisa eso). Sin
+// verificación del correo (EMAIL_MODO=off) contesta 503.
+export const pedirCodigoRecuperacion = (email) =>
+  pedir('/recuperarContrasena', { metodo: 'POST', body: { email: email.trim() }, token: null })
+
+// Segundo paso: con el código correcto el backend cambia la contraseña. No inicia sesión
+// ni cierra las que ya estaban abiertas: después hay que entrar con la nueva.
+export const recuperarContrasena = ({ email, codigo, contrasena_nueva }) =>
+  pedir('/recuperarContrasena/confirmar', {
+    metodo: 'POST',
+    body: { email: email.trim(), codigo, contrasena_nueva },
+    token: null,
+  })
+
 // Sobre una cuenta que ya existe: email y contrasena son los de esa cuenta.
 // { nombre, email, contrasena, telefono, cuit_cuil, categoria, direccion, horario_atencion }
 // logo es opcional: un Blob ya achicado por prepararImagen. Con logo viaja como

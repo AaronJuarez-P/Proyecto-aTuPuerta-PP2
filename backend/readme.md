@@ -277,7 +277,7 @@ demás funciona igual: las notificaciones se guardan en la base y se leen con
 | `CORS_ORIGEN` | Orígenes que pueden llamar a la API desde un navegador, separados por coma. Vacío = cualquiera (se avisa al arrancar). El socket usa este mismo valor si no hay `SOCKET_ORIGEN` |
 | `RATE_LIMIT_VENTANA_MINUTOS` | Ventana de los dos límites de abajo |
 | `RATE_LIMIT_MAX` | Pedidos totales a `/api` por IP en la ventana. Generoso: alcanza para correr las guías enteras |
-| `RATE_LIMIT_LOGIN_MAX` | Intentos **fallidos** de login, registro, código de verificación y contraseña por IP en la ventana |
+| `RATE_LIMIT_LOGIN_MAX` | Intentos **fallidos** de login, registro, código de verificación y contraseña por IP en la ventana. Confirmar la recuperación de la contraseña usa el mismo máximo, pero con su propio contador |
 | `RATE_LIMIT_CODIGOS_MAX` | Códigos de verificación que **salen bien** por IP en la ventana (registros y reenvíos). Solo cuenta con `EMAIL_MODO=smtp`, que es cuando se mandan correos de verdad |
 | `TRUST_PROXY` | Solo detrás de un proxy (ngrok, un despliegue): cuántos saltos creerle para sacar la IP real |
 
@@ -417,6 +417,8 @@ rama tomar y saca el texto de `datos.mensaje`. Vale también para los errores de
 | `POST` | `/api/registro/verificar` | Segundo paso: con el código correcto crea el usuario y su perfil de cliente (`201`). Body: `{ email, contrasena, codigo }` |
 | `POST` | `/api/registro/reenviar` | Manda un código nuevo para un registro pendiente. Body: `{ email, contrasena }` |
 | `POST` | `/api/inicioSesion` | Login de cliente. Devuelve JWT. Con un registro sin verificar, `403` con `verificacion_pendiente: true` |
+| `POST` | `/api/recuperarContrasena` | Pide un código para cambiar la contraseña de una cuenta activa: lo manda al correo y contesta siempre el mismo `202`, haya o no cuenta. Body: `{ email }`. El código no viaja en la respuesta: ver [Recuperar la contraseña](#recuperar-la-contraseña) |
+| `POST` | `/api/recuperarContrasena/confirmar` | Con el código correcto cambia la contraseña. Body: `{ email, codigo, contrasena_nueva }`. No inicia sesión |
 | `POST` | `/api/registroComercio` | Alta del perfil de comercio para un usuario ya registrado (pide su contraseña). El CUIT se valida con el dígito verificador: ver [Validación del CUIT, el DNI y la licencia](#validación-del-cuit-el-dni-y-la-licencia). Acepta JSON o `multipart/form-data` con el logo, opcional, en el campo `imagen`: ver [Imágenes](#imágenes--logo-del-comercio-y-fotos-de-los-productos) |
 | `POST` | `/api/inicioSesionComercio` | Login de comercio (email + contraseña + CUIL) |
 | `POST` | `/api/cerrarSesionComercio` | Cierra la sesión de comercio |
@@ -437,7 +439,8 @@ permisos. El primero viene en la semilla y los demás los da de alta otro admini
 Los nueve endpoints que verifican una contraseña (los cuatro logins, los tres registros
 —los de comercio y repartidor comparan la contraseña de una cuenta que ya existe— y los
 dos del código de verificación, que comparan la del registro pendiente) tienen límite de
-intentos fallidos: ver [Seguridad](#seguridad--semana-14).
+intentos fallidos: ver [Seguridad](#seguridad--semana-14). Confirmar la recuperación de la
+contraseña, donde se prueban esos códigos, también, pero con un contador aparte.
 
 #### Verificación del correo al registrarse
 
@@ -509,10 +512,80 @@ la cuenta (`usuarios` + `clientes`) y borra el pendiente → inicia sesión con
 - **Lo que no se verifica**: las cuentas que da de alta un administrador
   (`POST /api/admin/usuarios`) y los cambios de correo que hace desde el panel: ahí
   responde el administrador. Las cuentas que ya existían tampoco tienen que verificar
-  nada. Recuperar la contraseña por correo y pedir un código en cada inicio de sesión
-  quedaron afuera; lo primero reusaría este mismo adaptador.
+  nada. Pedir un código en cada inicio de sesión quedó afuera. Recuperar la contraseña
+  por correo reusa este mismo adaptador: ver [Recuperar la contraseña](#recuperar-la-contraseña).
 
 Los casos de prueba están en `postman/backend-registro.js`.
+
+#### Recuperar la contraseña
+
+Flujo: la persona escribe el correo de su cuenta → `POST /api/recuperarContrasena` manda
+un código de 6 dígitos a ese correo → lo ingresa junto con la contraseña nueva →
+`POST /api/recuperarContrasena/confirmar` la cambia. Después inicia sesión con la nueva,
+como siempre. Funciona con cualquier cuenta activa (cliente, comercio, repartidor o
+administrador): la contraseña es una sola por cuenta. Es el mismo esquema que la
+verificación del correo de arriba, con otra tabla (`recuperaciones_contrasena`) y otro
+controller (`recuperacion.controller.js`).
+
+| Endpoint | Respuestas |
+|---|---|
+| `POST /api/recuperarContrasena` | `202` siempre igual: `{ mensaje, email, minutos_vigencia, segundos_reenvio, modo_prueba }`, haya o no una cuenta con ese correo y esté o no en la espera entre códigos. `400` si el correo falta o está mal escrito. `503` con `EMAIL_MODO=off` o si el correo no salió |
+| `POST /api/recuperarContrasena/confirmar` | `200` la contraseña cambió. `400` con el código incorrecto (con `intentos_restantes`) y con las validaciones de formato; "El código no es correcto o venció" si no hay un código pedido, ya venció o no hay cuenta activa con ese correo. `429` con los 5 intentos agotados: hay que pedir otro código. `503` con `EMAIL_MODO=off` |
+
+- **El código nunca viaja en la respuesta, tampoco con `EMAIL_MODO=mock`.** A diferencia
+  del registro (`codigo_mock`), con `mock` y con `consola` sale solo por la terminal del
+  backend (`[email mock] Código para recuperar la contraseña de ...: 482913`), y con `smtp`
+  por correo. Acá no se crea una cuenta nueva sino que se cambia la de otra persona: con el
+  código en la respuesta, cualquiera que llegara a la API le cambiaría la contraseña a
+  cualquier cuenta con solo saber su correo. `modo_prueba` vale `true` solo con `mock` y el
+  front lo usa para avisar que el código está en la terminal del backend; depende del modo,
+  no de la cuenta.
+- **Contesta lo mismo exista o no la cuenta**: también cuando está suspendida o dada de
+  baja, cuando el correo solo está a medio registrar (`registros_pendientes`) o cuando
+  todavía no pasó el minuto desde el último código. Así el pedido no sirve para averiguar
+  qué correos tienen cuenta. No es una garantía total (`POST /api/registro` sí dice
+  "Usuario ya registrado"): solo evita regalar un dato más. Por lo mismo no hay un "esperá
+  N segundos": dentro del minuto no se manda nada y el código anterior sigue valiendo. El
+  `503` por un correo que no salió sí delata que la cuenta existe; se aceptó, porque sin
+  él la persona esperaría un correo que nunca va a llegar.
+- **El código va al correo de la cuenta, no al que se escribió.** MySQL compara los correos
+  sin distinguir mayúsculas ni tildes (`utf8mb4_unicode_ci`), así que `ana@gmáil.com`
+  encuentra la cuenta de `ana@gmail.com`: mandarlo a lo escrito le entregaría la cuenta a
+  quien tipeó una dirección parecida que sí es suya.
+- **El código**: 6 dígitos de `crypto.randomInt`, guardados como HMAC-SHA256 con
+  `JWT_SECRET` y con un prefijo propio (`services/verificacion.service.js`, parámetro
+  `proposito`): un código del registro no sirve acá, ni al revés. Se compara con
+  `timingSafeEqual`, vale 15 minutos, admite 5 intentos y a una cuenta se le manda uno por
+  minuto como mucho. Cada cuenta tiene una sola fila (`UNIQUE usuario_id`) y pedir otro
+  código reemplaza al anterior. La fila se borra con la cuenta (`ON DELETE CASCADE`) y al
+  cambiar la contraseña, así que el código no sirve dos veces.
+- **Límite de intentos propio** (`limitadorRecuperacion`, con el mismo
+  `RATE_LIMIT_LOGIN_MAX`): cuenta solo las respuestas de error, pero en un contador aparte
+  del de los logins. Quien se olvidó la contraseña suele venir de fallar varios logins, y con
+  un contador compartido quedaría bloqueado justo cuando necesita recuperarla. El pedido
+  del código lleva `limitadorEnvioCodigos`, igual que el registro.
+- **No cierra las sesiones abiertas**, igual que cambiarla desde el perfil
+  (`PATCH /api/perfil/contrasena`): los tokens ya emitidos siguen valiendo hasta que vencen.
+- **Concurrencia**, con las mismas convenciones del registro. Pedir el código es un
+  `UPDATE` condicional que "reserva el turno", con un `INSERT` que el `UNIQUE` rechaza si
+  ya hay una fila en la espera: de dos pedidos simultáneos solo uno manda el correo.
+  Confirmar es una transacción con `SELECT ... FOR UPDATE` sobre la fila del código (no
+  sobre `usuarios`, para no cruzarse con la baja de la cuenta): dos pedidos con el mismo
+  código no cambian la contraseña dos veces ni cuelan intentos. Un código incorrecto hace
+  `commit`, no `rollback`. El hash bcrypt de la contraseña nueva se calcula antes de buscar
+  la cuenta, para que el tiempo de respuesta no delate cuáles existen, y el envío del
+  correo va fuera de toda transacción.
+- **Con `EMAIL_MODO=off`** los dos endpoints contestan `503`: sin forma de mandar el
+  código, mejor decirlo que fingir que salió.
+- **Migración**: una base que ya tiene datos corre
+  `scripts/migraciones/20261128_recuperaciones_contrasena.sql`, que solo agrega la tabla.
+  Sin ella los dos endpoints contestan `500` y el backend lo explica en su consola.
+
+**Probarlo a mano.** Con `EMAIL_MODO=mock`: pedir el código con `POST /api/recuperarContrasena`,
+leerlo en la terminal del backend (el renglón que empieza con `[email mock] Código para
+recuperar la contraseña de`) y mandarlo a `POST /api/recuperarContrasena/confirmar`. Los
+casos están en `postman/backend-registro.js`. `scripts/prueba-flujos.js` prueba todo lo que
+se ve desde afuera, y no puede completar el cambio porque no tiene cómo leer ese código.
 
 `usuarios.rol` funciona como "qué sesión tenés abierta", una sola a la vez: cada login
 la escribe y cerrar sesión de comercio o de repartidor vuelve a dejarla en `cliente`.
@@ -1167,6 +1240,10 @@ pendiente -> en_revision -> resuelto
     contraseña: los cuatro logins, los tres registros, verificar el código del registro y
     pedir otro, cambiar la contraseña y dar de baja la cuenta. Quien entra bien nunca se
     lo cruza. Cada código de verificación incorrecto cuenta como un intento fallido;
+  - de intentos **fallidos** al confirmar la recuperación de la contraseña
+    (`limitadorRecuperacion`): misma regla y mismo máximo, pero con un contador propio.
+    Quien se olvidó la contraseña suele venir de fallar varios logins, y con el contador
+    compartido quedaría bloqueado justo cuando necesita recuperarla;
   - de códigos de verificación **enviados** (`RATE_LIMIT_CODIGOS_MAX`) en el registro y en
     el reenvío. Al revés que el anterior, cuenta los pedidos que salen bien, que son los
     que mandan un correo. Cubre lo que la espera de 60 segundos no cubre, porque esa es

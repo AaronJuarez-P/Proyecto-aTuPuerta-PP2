@@ -38,15 +38,19 @@ const generarCodigo = () => String(crypto.randomInt(0, 1000000)).padStart(6, '0'
 // tiene solo un millon de valores posibles se revierte probandolos todos, en menos de
 // un segundo; con la clave, tener la tabla no alcanza. El prefijo separa este uso del
 // de firmar tokens.
-const hashearCodigo = (codigo) =>
+//
+// proposito separa los usos del mismo mecanismo: el codigo de la recuperacion de la
+// contraseña lleva su propio prefijo, y uno del registro no sirve ahi ni al reves. Sin
+// proposito queda el del registro, asi que sus hashes no cambian.
+const hashearCodigo = (codigo, proposito = 'verificacion-registro') =>
     crypto.createHmac('sha256', process.env.JWT_SECRET)
-        .update(`verificacion-registro:${codigo}`)
+        .update(`${proposito}:${codigo}`)
         .digest('hex');
 
 // timingSafeEqual tarda lo mismo acierte o no: comparar con === corta en el primer
 // caracter distinto, y esa diferencia de tiempo se puede medir desde afuera.
-const codigoCoincide = (codigo, hashGuardado) => {
-    const calculado = Buffer.from(hashearCodigo(codigo), 'hex');
+const codigoCoincide = (codigo, hashGuardado, proposito = 'verificacion-registro') => {
+    const calculado = Buffer.from(hashearCodigo(codigo, proposito), 'hex');
     const guardado = Buffer.from(String(hashGuardado), 'hex');
 
     return calculado.length === guardado.length && crypto.timingSafeEqual(calculado, guardado);

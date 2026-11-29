@@ -8,6 +8,7 @@ const pool                    = require("./database/database");
 const { limitadorGeneral }    = require("./middlewares/limites.middleware");
 const { CARPETA_IMAGENES }    = require("./services/imagen.service");
 const registroRoutes          = require("./routes/registro.routes");
+const recuperacionRoutes      = require("./routes/recuperacion.routes");
 const registroComercioRoutes  = require("./routes/registroComercio.routes");
 const registroRepartidorRoutes= require("./routes/registroRepartidor.routes");
 const comercioRoutes          = require("./routes/comercio.routes");
@@ -111,6 +112,7 @@ app.use("/imagenes", (req, res, next) => {
 app.use("/api", limitadorGeneral);
 
 app.use("/api", registroRoutes);
+app.use("/api", recuperacionRoutes);
 app.use("/api", registroComercioRoutes);
 app.use("/api", registroRepartidorRoutes);
 app.use("/api", administradorRoutes);
