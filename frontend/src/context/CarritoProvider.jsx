@@ -67,8 +67,9 @@ export default function CarritoProvider({ children }) {
     return recargar()
   }, [recargar])
 
-  const confirmar = useCallback(async (direccionEntrega) => {
-    const resultado = await confirmarCarrito(direccionEntrega)
+  // opciones: { direccionEntrega?, metodoPago? }
+  const confirmar = useCallback(async (opciones) => {
+    const resultado = await confirmarCarrito(opciones)
     await recargar().catch(() => {})
     return resultado
   }, [recargar])

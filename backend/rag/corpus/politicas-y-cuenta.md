@@ -2,13 +2,13 @@
 
 Como cliente, podés cancelar un pedido solo mientras está en "Esperando pago", es decir, antes de pagarlo. En el detalle del pedido tocá "Cancelar pedido" y confirmá con "Sí, cancelar": se cancela sin costo y los productos vuelven al comercio.
 
-Una vez pagado, ya no lo podés cancelar vos, porque el comercio ya lo está preparando. En ese caso hacé un reclamo desde el detalle del pedido, con el botón "¿Tuviste un problema? Hacé un reclamo": un administrador de ATuPuerta lo revisa y, si corresponde, cancela el pedido.
+Una vez pagado, ya no lo podés cancelar vos, porque el comercio ya lo está preparando. En ese caso hacé un reclamo desde el detalle del pedido, con el botón "¿Tuviste un problema? Hacé un reclamo": un administrador de ATuPuerta lo revisa y, si corresponde, cancela el pedido. Si elegiste pagar en efectivo, el pedido no pasa por "Esperando pago": sale directo a preparación, así que tampoco lo podés cancelar desde la app, y la vía es el mismo reclamo.
 
 ## ¿Me devuelven la plata si se cancela un pedido que ya pagué?
 
 Como cliente, si un pedido que ya pagaste se cancela (por ejemplo, porque lo canceló un administrador después de un reclamo), la devolución del dinero no es automática: la gestiona el equipo de ATuPuerta. El detalle del pedido cancelado lo avisa: "El pago se había acreditado: la devolución del dinero la gestiona el equipo de ATuPuerta".
 
-Si el pedido se canceló antes de pagarlo, no hay nada que devolver: los productos vuelven al stock del comercio. Y si llegaste a pagar un pedido que ya estaba cancelado, el pago queda registrado y los administradores reciben un aviso para devolverte el dinero.
+Si el pedido se canceló antes de pagarlo, no hay nada que devolver: los productos vuelven al stock del comercio. Lo mismo pasa con un pedido en efectivo que se cancela antes de entregarse: no se cobró nada, y el detalle muestra el pago como "No se cobró". Y si llegaste a pagar un pedido que ya estaba cancelado, el pago queda registrado y los administradores reciben un aviso para devolverte el dinero.
 
 ## ¿Cómo hago un reclamo?
 
@@ -51,3 +51,11 @@ En la página "Notificaciones" las ves todas, las filtrás por "Sin leer" y las 
 Para proteger las cuentas, la app limita los intentos fallidos en todo lo que pide una contraseña: iniciar sesión, registrarse, ingresar el código de verificación del correo, registrar un comercio o un perfil de repartidor, cambiar la contraseña y eliminar la cuenta. Con la configuración actual, después de 10 intentos fallidos en 15 minutos desde la misma conexión aparece "Demasiados intentos fallidos. Esperá unos minutos y volvé a intentar".
 
 Solo cuentan los intentos que fallan: si entrás bien, nunca te pasa. Esperá a que pasen esos minutos y revisá el correo, la contraseña y, si entrás como comercio, el CUIL o CUIT.
+
+## ¿Qué hago si me olvidé la contraseña?
+
+Seas cliente, comercio, repartidor o administrador, en el inicio de sesión tocá "¿Olvidaste tu contraseña?" (si ya escribiste tu correo, lo lleva cargado). En la pantalla "Recuperá tu contraseña", confirmá tu correo y tocá "Mandarme un código": si corresponde a una cuenta, la app te manda un código de 6 dígitos a ese correo.
+
+Escribí el código, la contraseña nueva (entre 8 y 72 caracteres) dos veces y tocá "Cambiar contraseña". Volvés al inicio de sesión con el aviso "Cambiaste tu contraseña. Iniciá sesión con la nueva". El código vale 15 minutos y admite 5 intentos; con "Reenviar código" pedís uno nuevo (se puede una vez por minuto, y el anterior deja de servir) y con "Usar otro correo" corregís la dirección.
+
+Por seguridad, la app responde lo mismo exista o no una cuenta con ese correo, así que si no te llega nada, revisá el correo no deseado y que lo hayas escrito bien. Si te registraste y nunca ingresaste el código del correo, la cuenta todavía no existe: registrate de nuevo. Cambiar la contraseña no cierra las sesiones que ya estaban abiertas. Si la pantalla dice "Modo de prueba", no se manda ningún correo y el código no aparece en la pantalla: sale en la terminal donde corre el backend.

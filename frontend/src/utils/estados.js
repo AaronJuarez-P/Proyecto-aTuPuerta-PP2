@@ -28,6 +28,16 @@ export const METODOS_PAGO = {
   mercadopago: 'MercadoPago',
   tarjeta_credito: 'Tarjeta de crédito',
   tarjeta_debito: 'Tarjeta de débito',
+  efectivo: 'Efectivo',
+}
+
+// El pago de un pedido en efectivo no pasa por MercadoPago: queda pendiente hasta que el
+// repartidor entrega y cobra (aprobado), o falla si el pedido se cancela antes (no se cobró).
+// Con el estado de un pago online (ESTADOS_PAGO) "Pendiente" y "Fallido" confundirían.
+export const ESTADOS_COBRO = {
+  pendiente: { etiqueta: 'Se paga al recibir', tono: 'espera' },
+  aprobado: { etiqueta: 'Cobrado', tono: 'ok' },
+  fallido: { etiqueta: 'No se cobró', tono: 'neutro' },
 }
 
 export const ESTADOS_RECLAMO = {
@@ -51,7 +61,7 @@ export const ACCIONES_AUDITORIA = {
   DELETE: { etiqueta: 'Baja', tono: 'error' },
 }
 
-const TABLAS = { pedido: ESTADOS_PEDIDO, pago: ESTADOS_PAGO, reclamo: ESTADOS_RECLAMO, auditoria: ACCIONES_AUDITORIA }
+const TABLAS = { pedido: ESTADOS_PEDIDO, pago: ESTADOS_PAGO, cobro: ESTADOS_COBRO, reclamo: ESTADOS_RECLAMO, auditoria: ACCIONES_AUDITORIA }
 
 export const infoEstado = (tipo, estado) =>
   TABLAS[tipo]?.[estado] ?? { etiqueta: estado ?? 'Sin estado', tono: 'neutro' }

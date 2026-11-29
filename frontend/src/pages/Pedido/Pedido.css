@@ -111,6 +111,20 @@
   color: var(--ink);
 }
 
+/* El envío, justo arriba del total: es lo que se suma a los productos */
+.pedido-page .pedido-envio {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 14px;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.pedido-page .pedido-envio strong {
+  color: var(--ink);
+}
+
 .pedido-page .pedido-total {
   display: flex;
   align-items: center;
@@ -295,6 +309,21 @@
   margin: -10px 0 16px;
   color: var(--muted);
   line-height: 1.6;
+}
+
+/* Un pedido en efectivo: no hay botones, solo qué hay que hacer */
+.pedido-page .pedido-efectivo h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pedido-page .pedido-efectivo h2 svg {
+  color: var(--brand);
+}
+
+.pedido-page .pedido-efectivo p {
+  margin-bottom: 0;
 }
 
 .pedido-page .simulador-pago {

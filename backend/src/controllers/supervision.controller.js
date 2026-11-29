@@ -10,7 +10,9 @@ const {
 const {
     ESTADOS_PEDIDO,
     ESTADOS_TERMINALES,
-    cancelarPedido
+    cancelarPedido,
+    bloquearPagoDelPedido,
+    anularCobroEfectivo
 } = require('../services/pedido.service');
 const { bloquearRepartidor } = require('../services/repartidor.service');
 const { obtenerUltimaUbicacionPedido } = require('../services/ubicacion.service');
@@ -237,7 +239,9 @@ const listarPedidosAdmin = async (req, res) => {
         );
 
         const [pedidos] = await database.query(
-            `SELECT pe.id, pe.estado, pe.total, pe.comision, pe.motivo_cancelacion,
+            `SELECT pe.id, pe.estado, pe.metodo_pago, pe.total, pe.costo_envio,
+                    (pe.total + pe.costo_envio) AS total_a_pagar,
+                    pe.comision, pe.motivo_cancelacion,
                     pe.created_at, pe.updated_at,
                     uc.nombre AS cliente, co.nombre AS comercio, ur.nombre AS repartidor,
                     pa.estado AS pago
@@ -277,6 +281,8 @@ const listarPedidosAdmin = async (req, res) => {
                 pedidos: pedidos.map((pedido) => ({
                     ...pedido,
                     total: Number(pedido.total),
+                    costo_envio: Number(pedido.costo_envio),
+                    total_a_pagar: Number(pedido.total_a_pagar),
                     comision: Number(pedido.comision)
                 })),
                 resumen_por_estado: {
@@ -308,7 +314,9 @@ const obtenerPedidoAdmin = async (req, res) => {
         }
 
         const [pedidos] = await database.query(
-            `SELECT pe.id, pe.estado, pe.total, pe.comision, pe.distancia_km, pe.tiempo_estimado,
+            `SELECT pe.id, pe.estado, pe.metodo_pago, pe.total, pe.costo_envio,
+                    (pe.total + pe.costo_envio) AS total_a_pagar,
+                    pe.comision, pe.distancia_km, pe.tiempo_estimado,
                     pe.direccion_entrega, pe.motivo_cancelacion, pe.created_at, pe.updated_at,
                     cl.id AS cliente_id, uc.nombre AS cliente_nombre, uc.email AS cliente_email,
                     uc.telefono AS cliente_telefono,
@@ -377,7 +385,10 @@ const obtenerPedidoAdmin = async (req, res) => {
                 pedido: {
                     id: pedido.id,
                     estado: pedido.estado,
+                    metodo_pago: pedido.metodo_pago,
                     total: Number(pedido.total),
+                    costo_envio: Number(pedido.costo_envio),
+                    total_a_pagar: Number(pedido.total_a_pagar),
                     comision: Number(pedido.comision),
                     distancia_km: Number(pedido.distancia_km),
                     tiempo_estimado: pedido.tiempo_estimado,
@@ -471,6 +482,11 @@ const cancelarPedidoAdmin = async (req, res) => {
             await bloquearRepartidor(connection, repartidorId);
         }
 
+        // El pago va despues del repartidor y antes que el pedido (el orden de locks del
+        // proyecto). Si el pedido era en efectivo, nunca se cobro: el pago pasa a fallido y
+        // no hay devolucion que hacer (ver anularCobroEfectivo).
+        await bloquearPagoDelPedido(connection, id);
+
         const { estadoAnterior, repartidorLiberado } = await cancelarPedido(connection, {
             pedidoId: id,
             usuarioId: req.usuario.id,
@@ -478,6 +494,8 @@ const cancelarPedidoAdmin = async (req, res) => {
             motivo: `Cancelado por un administrador: ${motivo}`,
             repartidorBloqueadoId: repartidorId
         });
+
+        await anularCobroEfectivo(connection, id);
 
         const [involucrados] = await connection.query(
             `SELECT cl.usuario_id AS cliente_usuario, co.usuario_id AS comercio_usuario,

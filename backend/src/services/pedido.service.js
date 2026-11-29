@@ -50,6 +50,11 @@ const ESTADOS_TERMINALES = ['entregado', 'cancelado'];
 // Desde donde un repartidor puede tomar el pedido (CU19, CU20)
 const ESTADOS_PARA_REPARTIR = ['en_preparacion', 'preparado'];
 
+// Como eligio pagar el cliente en el checkout (el ENUM de pedidos.metodo_pago). mercadopago
+// y tarjeta_credito se pagan online, por MercadoPago (la tarjeta lo muestra limitado a
+// credito); efectivo se paga al recibir el pedido.
+const METODOS_PAGO = ['mercadopago', 'tarjeta_credito', 'efectivo'];
+
 const esTransicionValida = (estadoActual, nuevoEstado) =>
     (TRANSICIONES_PEDIDO[estadoActual] || []).includes(nuevoEstado);
 
@@ -308,6 +313,67 @@ const registrarRetiroPedido = async (conexion, { pedidoId, repartidorId, retirad
 };
 
 // ---------------------------------------------------------------------------
+// Pago en efectivo (29/11)
+//
+// Un pedido en efectivo no espera ningun pago online: al confirmar el carrito sale directo
+// a en_preparacion, con una fila en pagos (metodo 'efectivo', 'pendiente') que dice cuanto
+// hay que cobrar. El dinero cambia de manos al entregar: el codigo de entrega que el
+// cliente le dicta al repartidor es la prueba de que se encontraron, y ahi el pago pasa a
+// 'aprobado'. Si en cambio el pedido se cancela antes de entregarse, nadie cobro nada y el
+// pago pasa a 'fallido' (no hay devolucion que hacer).
+//
+// Todas reciben la conexion de quien llama, para participar de su transaccion. El orden de
+// locks del proyecto es repartidores -> pagos -> pedidos -> productos: quien va a tocar el
+// pago de un pedido que ya existe lo bloquea ANTES que al pedido, con bloquearPagoDelPedido.
+// ---------------------------------------------------------------------------
+
+const MOTIVO_EFECTIVO_NO_COBRADO = 'El pedido se canceló antes de la entrega: no se cobró';
+
+// Lockea la fila de pagos del pedido (puede no haber ninguna: un pedido de MercadoPago que
+// todavia no empezo a pagarse). Devuelve esa fila o null.
+const bloquearPagoDelPedido = async (conexion, pedidoId) => {
+    const [pagos] = await conexion.query(
+        `SELECT id FROM pagos WHERE pedido_id = ? FOR UPDATE`,
+        [pedidoId]
+    );
+
+    return pagos[0] ?? null;
+};
+
+// Deja anotado cuanto hay que cobrar al recibir. Va en la misma transaccion que crea el pedido.
+const crearCobroEfectivo = async (conexion, { pedidoId, monto }) => {
+    await conexion.query(
+        `INSERT INTO pagos (pedido_id, metodo, estado, monto) VALUES (?, 'efectivo', 'pendiente', ?)`,
+        [pedidoId, monto]
+    );
+};
+
+// El repartidor entrego el pedido: el efectivo se cobro. Devuelve false si el pedido no es
+// en efectivo o su pago ya no estaba pendiente (en ese caso no toca nada).
+const registrarCobroEfectivo = async (conexion, pedidoId) => {
+    const [resultado] = await conexion.query(
+        `UPDATE pagos
+         SET estado = 'aprobado', fecha_pago = NOW(), motivo_rechazo = NULL
+         WHERE pedido_id = ? AND metodo = 'efectivo' AND estado = 'pendiente'`,
+        [pedidoId]
+    );
+
+    return resultado.affectedRows > 0;
+};
+
+// El pedido se cancelo sin haberse entregado: el efectivo nunca se cobro.
+const anularCobroEfectivo = async (conexion, pedidoId) => {
+    const [resultado] = await conexion.query(
+        `UPDATE pagos
+         SET estado = 'fallido', motivo_rechazo = ?
+         WHERE pedido_id = ? AND metodo = 'efectivo' AND estado = 'pendiente'`,
+        [MOTIVO_EFECTIVO_NO_COBRADO, pedidoId]
+    );
+
+    return resultado.affectedRows > 0;
+};
+
+// ---------------------------------------------------------------------------
 // Tarifa (semana 9)
 // ---------------------------------------------------------------------------
 
@@ -326,11 +392,25 @@ const calcularComision = (distanciaKm) => {
     return Math.round(comision * 100) / 100;
 };
 
+// Lo que paga el CLIENTE por el viaje (29/11), que se suma a los productos. Es lo que gana
+// el repartidor, redondeado al peso: la regla se explica sola ("lo que pagás de envío es lo
+// que gana quien te lo lleva") y no hay una segunda tarifa que mantener.
+//
+// Se redondea porque con efectivo se cobra en mano y nadie puede dar $0,40 de vuelto: un
+// envio de $638,40 no se puede pagar. La comision del repartidor conserva los centavos, asi
+// que las dos cifras pueden diferir en menos de 50 centavos.
+//
+// Vive aparte de calcularComision a proposito: si algun dia el cliente paga mas o menos
+// que lo que cobra el repartidor, se cambia aca y la comision no se toca. Se guarda en
+// pedidos.costo_envio al confirmar el carrito, como una foto fija igual que la comision.
+const calcularCostoEnvio = (distanciaKm) => Math.round(calcularComision(distanciaKm));
+
 module.exports = {
     ESTADOS_PEDIDO,
     TRANSICIONES_PEDIDO,
     ESTADOS_TERMINALES,
     ESTADOS_PARA_REPARTIR,
+    METODOS_PAGO,
     esTransicionValida,
     crearErrorPedido,
     cambiarEstadoPedido,
@@ -339,5 +419,10 @@ module.exports = {
     asignarPedidoARepartidor,
     confirmarEntregaPedido,
     registrarRetiroPedido,
-    calcularComision
+    bloquearPagoDelPedido,
+    crearCobroEfectivo,
+    registrarCobroEfectivo,
+    anularCobroEfectivo,
+    calcularComision,
+    calcularCostoEnvio
 };

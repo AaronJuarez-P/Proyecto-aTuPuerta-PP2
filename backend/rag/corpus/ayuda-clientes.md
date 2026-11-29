@@ -8,13 +8,13 @@ Al tocar "Crear cuenta", la app te manda un código de 6 dígitos al correo que 
 
 Como cliente, entrá a "Comercios", elegí uno y tocá "+ Agregar al carrito" en cada producto que quieras: cada toque suma una unidad. También podés usar el buscador de comercios y productos. Para agregar productos tenés que haber iniciado sesión como cliente; si no, la app te lleva a iniciar sesión.
 
-Después abrí el 🛒 Carrito, ajustá las cantidades con los botones − y + y tocá "Continuar con el pedido". En el checkout revisá la dirección de entrega: si la cambiás ahí, vale solo para esa compra y no modifica la de tu perfil. Al tocar "Confirmar pedido", el pedido queda creado en "Esperando pago": falta pagarlo para que el comercio lo empiece a preparar.
+Después abrí el 🛒 Carrito, ajustá las cantidades con los botones − y + y tocá "Continuar con el pedido". En el checkout revisá la dirección de entrega: si la cambiás ahí, vale solo para esa compra y no modifica la de tu perfil. Ahí mismo elegís cómo pagar (tarjeta de crédito, MercadoPago o efectivo) y ves cuánto cuesta el envío. Al tocar "Confirmar pedido", si elegiste tarjeta de crédito o MercadoPago el pedido queda creado en "Esperando pago": falta pagarlo para que el comercio lo empiece a preparar. Si elegiste efectivo, el comercio lo empieza a preparar enseguida y pagás cuando te lo entregan.
 
 ## ¿Por qué mi compra se dividió en varios pedidos?
 
 Como cliente, si tu carrito tiene productos de más de un comercio, al confirmar se crea un pedido por cada comercio. Cada comercio prepara y despacha lo suyo, así que cada pedido tiene su propio número, su repartidor y su seguimiento.
 
-Además, cada pedido se paga por separado: después de confirmar, todos quedan en "Esperando pago" y cada uno se paga desde su detalle, en "Mis pedidos". El carrito te avisa antes de confirmar cuántos pedidos se van a generar.
+Además, cada pedido tiene su propio envío y se paga por separado: con tarjeta de crédito o MercadoPago, después de confirmar todos quedan en "Esperando pago" y cada uno se paga desde su detalle, en "Mis pedidos"; con efectivo, le pagás a cada repartidor su pedido cuando te lo entrega. El carrito te avisa antes de confirmar cuántos pedidos se van a generar.
 
 ## ¿Qué pasa si un producto de mi carrito se queda sin stock?
 
@@ -24,9 +24,9 @@ Un producto marcado no suma al total, y no podés continuar con el pedido hasta 
 
 ## ¿Cómo pago mi pedido?
 
-Por ahora, el único medio de pago de la app es MercadoPago. Como cliente, primero confirmás el pedido y queda en "Esperando pago". Después lo pagás desde su detalle, en "Mis pedidos", con el botón "💳 Pagar … con MercadoPago", que muestra el total y te lleva a MercadoPago para completar el pago.
+Como cliente, podés pagar con tarjeta de crédito, con MercadoPago o en efectivo: en el checkout elegís entre "Tarjeta de crédito", "MercadoPago" y "Efectivo al recibir", y la elección vale para todos los pedidos de esa compra. Con tarjeta de crédito o MercadoPago, primero confirmás el pedido y queda en "Esperando pago"; después lo pagás desde su detalle, en "Mis pedidos", con el botón "Pagar … con tarjeta de crédito" o "Pagar … con MercadoPago", que muestra el total (los productos más el envío) y te lleva a MercadoPago para completar el pago. Los datos de tu tarjeta los cargás en MercadoPago: ATuPuerta nunca los ve.
 
-Mientras no lo pagues, el stock queda reservado para vos. Cuando el pago se acredita, el pedido pasa solo a "En preparación" y el comercio lo empieza a preparar. Si MercadoPago deja el pago pendiente, el estado se actualiza solo cuando se acredita.
+Mientras no lo pagues, el stock queda reservado para vos. Cuando el pago se acredita, el pedido pasa solo a "En preparación" y el comercio lo empieza a preparar; si MercadoPago deja el pago pendiente, el estado se actualiza solo cuando se acredita. Con efectivo no pagás nada en la app: al confirmar, el pedido pasa directo a "En preparación" y le pagás el total (los productos más el envío) en mano al repartidor cuando te lo entrega; en el detalle del pedido ves "Pagás en efectivo" con el monto, y si el pedido se cancela antes de entregarse, no se cobra nada.
 
 ## ¿Qué pasa si me rechazan el pago?
 
@@ -39,10 +39,10 @@ Para intentarlo de nuevo, abrí el pedido cancelado en "Mis pedidos" y tocá "�
 Como cliente, en el detalle de cada pedido ves en qué estado está:
 
 - Esperando pago: confirmaste el pedido, pero todavía no lo pagaste.
-- En preparación: el pago se acreditó y el comercio lo está preparando.
+- En preparación: el pago se acreditó (o elegiste efectivo) y el comercio lo está preparando.
 - Listo para retirar: el comercio lo terminó y espera a un repartidor.
 - En camino: un repartidor lo tomó y lo lleva a tu dirección, pasando antes por el comercio a retirarlo.
-- Entregado: el repartidor confirmó la entrega con tu código.
+- Entregado: el repartidor confirmó la entrega con tu código. Si era en efectivo, ahí se da por cobrado.
 - Cancelado: el pedido se canceló; el detalle muestra el motivo.
 
 Un repartidor puede tomar el pedido aunque el comercio todavía lo esté preparando: en ese caso pasa de "En preparación" directo a "En camino".
@@ -82,3 +82,9 @@ Arriba de la lista hay un botón por cada rubro que existe, para ver solo esos c
 Como cliente, al registrarte la app te manda un código de 6 dígitos al correo que pusiste, para confirmar que es tuyo, y te muestra el paso "Verificá tu correo". Si no te llega, revisá el correo no deseado. Con "Reenviar código" pedís uno nuevo (se puede una vez por minuto, y el anterior deja de servir), y con "Usar otro correo" volvés al formulario para corregir la dirección.
 
 El código vale 15 minutos y admite 5 intentos: si vence o los agotás, pedí otro. La cuenta se crea recién cuando lo ingresás. Si cerraste la página antes, iniciá sesión como cliente con tu correo y tu contraseña, y la app te vuelve a mostrar ese paso. Si la pantalla dice "Modo de prueba", no se manda ningún correo: el código es el que aparece en ese recuadro.
+
+## ¿Cuánto cuesta el envío?
+
+Como cliente, el envío lo pagás vos y se suma al total de cada pedido, con cualquier medio de pago. La app lo calcula según la distancia del comercio a tu dirección de entrega: $500 fijos más $80 por kilómetro, redondeado al peso. Por ejemplo, un recorrido de 3 km cuesta $740.
+
+Lo ves antes de confirmar: en el carrito, debajo de cada comercio, y en el checkout, donde el resumen muestra los productos, el envío y el "Total a pagar". Si tu carrito tiene productos de más de un comercio, hay un envío por cada pedido, porque cada uno lo lleva un repartidor. Si en el checkout cambiás la dirección de entrega, el envío se vuelve a calcular. Ese monto es lo que gana el repartidor por llevarte el pedido.

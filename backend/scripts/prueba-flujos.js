@@ -794,6 +794,136 @@ const main = async () => {
     }
 
     // -----------------------------------------------------------------------
+    seccion("Medios de pago y envío");
+    // -----------------------------------------------------------------------
+    // Va al final para no correr los ids ni los conteos de las secciones de arriba. El
+    // carrito de Maria esta vacio: lo de "repetir pedido" se confirmo mas arriba y la maceta
+    // de las imagenes se saco.
+    //
+    // pedidos.total sigue siendo solo los productos (lo usan las ventas del comercio y las
+    // estadisticas). Lo que paga el cliente es total + costo_envio, y la API lo devuelve ya
+    // sumado como total_a_pagar. Los DECIMAL viajan como numeros: se comparan al centavo.
+    const mismoMonto = (a, b) => Math.abs(Number(a) - Number(b)) < 0.005;
+
+    await esperar("cotizar con el carrito vacio", "POST", "/carrito/envio", { token: maria, body: {} }, 400);
+    await esperar("Maria agrega un cuaderno", "POST", "/carrito/agregar", { token: maria, body: { id_producto: 4, cantidad: 1 } }, 201);
+    const cotizacion = await esperar("cotizar el envio del carrito", "POST", "/carrito/envio", { token: maria, body: {} }, 200,
+        (datos) => datos.envios.length === 1 && datos.envios[0].costo_envio > 0 &&
+                   mismoMonto(datos.total_envio, datos.envios[0].costo_envio));
+    const envioCotizado = cotizacion.json?.datos?.envios?.[0]?.costo_envio;
+    await esperar("una direccion vacia no se cotiza", "POST", "/carrito/envio", { token: maria, body: { direccion_entrega: "" } }, 400);
+
+    const confirmadoConEnvio = await esperar("confirmar: el pedido guarda el envio que se cotizo", "POST", "/carrito/confirmar",
+        { token: maria, body: {} }, 201,
+        (datos) => datos.pedidos.length === 1 && mismoMonto(datos.pedidos[0].costo_envio, envioCotizado) &&
+                   mismoMonto(datos.pedidos[0].total_a_pagar, datos.pedidos[0].total + datos.pedidos[0].costo_envio));
+    const pedidoConEnvio = confirmadoConEnvio.json?.datos?.pedidos?.[0];
+    await esperar("el detalle suma el envio", "GET", `/pedidos/${pedidoConEnvio?.pedidoId}`, { token: maria }, 200,
+        (datos) => mismoMonto(datos.pedido.costo_envio, envioCotizado) &&
+                   mismoMonto(datos.pedido.total_a_pagar, pedidoConEnvio.total_a_pagar) &&
+                   mismoMonto(datos.pedido.total, pedidoConEnvio.total));
+
+    await esperar("el pago es por productos mas envio", "POST", `/pedidos/${pedidoConEnvio?.pedidoId}/pagar`, { token: maria }, 201,
+        (datos) => mismoMonto(datos.pago.monto, pedidoConEnvio.total_a_pagar));
+    await esperar("pagar solo los productos no alcanza: el pedido se cancela", "POST", "/pagos/simular",
+        { token: maria, body: { pedido_id: pedidoConEnvio?.pedidoId, resultado: "approved", monto: pedidoConEnvio?.total } }, 200,
+        (datos) => datos.resultado === "monto_invalido");
+    await esperar("y el stock vuelve", "GET", "/productos/4", {}, 200, (datos) => datos.producto.stock === 38);
+
+    await esperar("un pedido de antes del envio no paga envio", "GET", "/pedidos/2", { token: maria }, 200,
+        (datos) => datos.pedido.costo_envio === 0 && datos.pedido.total_a_pagar === datos.pedido.total);
+    await esperar("y se paga igual que siempre", "POST", "/pedidos/2/pagar", { token: maria }, 201,
+        (datos) => datos.pago.monto === 5300);
+
+    // --- Medios de pago: sin elegir uno queda en mercadopago, como hasta ahora ---
+    await esperar("sin medio de pago el pedido queda en mercadopago", "GET", `/pedidos/${pedidoConEnvio?.pedidoId}`, { token: maria }, 200,
+        (datos) => datos.pedido.metodo_pago === "mercadopago");
+    await esperar("la semilla: el pedido 2 se iba a pagar con tarjeta", "GET", "/pedidos/2", { token: maria }, 200,
+        (datos) => datos.pedido.metodo_pago === "tarjeta_credito");
+
+    // --- Tarjeta de credito: se paga online, por MercadoPago ---
+    await esperar("María agrega un cuaderno para pagar con tarjeta", "POST", "/carrito/agregar", { token: maria, body: { id_producto: 4, cantidad: 1 } }, 201);
+    await esperar("un medio de pago que no existe", "POST", "/carrito/confirmar", { token: maria, body: { metodo_pago: "bitcoin" } }, 400);
+    await esperar("y no se creo nada: el carrito sigue con su cuaderno", "GET", "/carrito/listar", { token: maria }, 200,
+        (datos) => datos.comercios.length === 1 && datos.comercios[0].items.length === 1);
+    const confirmadoTarjeta = await esperar("confirmar con tarjeta: espera el pago", "POST", "/carrito/confirmar",
+        { token: maria, body: { metodo_pago: "tarjeta_credito" } }, 201,
+        (datos) => datos.pedidos.length === 1 && datos.pedidos[0].metodo_pago === "tarjeta_credito" && datos.pedidos[0].estado === "pago_espera");
+    const pedidoTarjeta = confirmadoTarjeta.json?.datos?.pedidos?.[0];
+    await esperar("pagar con tarjeta", "POST", `/pedidos/${pedidoTarjeta?.pedidoId}/pagar`, { token: maria }, 201);
+    await esperar("simular el pago aprobado", "POST", "/pagos/simular",
+        { token: maria, body: { pedido_id: pedidoTarjeta?.pedidoId, resultado: "approved" } }, 200,
+        (datos) => datos.resultado === "aprobado");
+    await esperar("el pago queda como tarjeta de credito, por productos mas envio", "GET", `/pedidos/${pedidoTarjeta?.pedidoId}/pago`, { token: maria }, 200,
+        (datos) => datos.pago.metodo === "tarjeta_credito" && datos.pago.estado === "aprobado" &&
+                   mismoMonto(datos.pago.monto, datos.pedido.total_a_pagar) && datos.pedido.estado === "en_preparacion");
+
+    // --- Efectivo: se paga al recibir, el pedido sale directo a preparacion ---
+    await esperar("María agrega un cuaderno y un martillo", "POST", "/carrito/agregar", { token: maria, body: { id_producto: 4, cantidad: 1 } }, 201);
+    await esperar("(el martillo es de la ferreteria)", "POST", "/carrito/agregar", { token: maria, body: { id_producto: 1, cantidad: 1 } }, 201);
+    const confirmadoEfectivo = await esperar("confirmar en efectivo: dos pedidos que ya se preparan", "POST", "/carrito/confirmar",
+        { token: maria, body: { metodo_pago: "efectivo" } }, 201,
+        (datos) => datos.pedidos.length === 2 &&
+                   datos.pedidos.every((p) => p.metodo_pago === "efectivo" && p.estado === "en_preparacion" && p.costo_envio > 0));
+    const pedidosEfectivo = confirmadoEfectivo.json?.datos?.pedidos ?? [];
+    const pedidoLibreria = pedidosEfectivo.find((p) => String(p.comercioId) === "2");
+    const pedidoFerreteria = pedidosEfectivo.find((p) => String(p.comercioId) === "1");
+    const idL = pedidoLibreria?.pedidoId;
+    const idF = pedidoFerreteria?.pedidoId;
+
+    await esperar("su pago es en efectivo y queda pendiente", "GET", `/pedidos/${idL}`, { token: maria }, 200,
+        (datos) => datos.pedido.estado === "en_preparacion" && datos.pedido.metodo_pago === "efectivo" &&
+                   datos.pedido.pago.metodo === "efectivo" && datos.pedido.pago.estado === "pendiente" &&
+                   mismoMonto(datos.pedido.pago.monto, datos.pedido.total_a_pagar));
+    await esperar("no se paga online", "POST", `/pedidos/${idL}/pagar`, { token: maria }, 409);
+    await esperar("ni se simula el pago", "POST", "/pagos/simular", { token: maria, body: { pedido_id: idL, resultado: "approved" } }, 409);
+    await esperar("el pago sigue pendiente", "GET", `/pedidos/${idL}/pago`, { token: maria }, 200,
+        (datos) => datos.pago.estado === "pendiente" && datos.pago.metodo === "efectivo");
+    await esperar("el cliente no lo cancela solo", "PATCH", `/pedidos/${idL}/cancelar`, { token: maria }, 409,
+        (datos) => datos.mensaje.includes("efectivo"));
+
+    await esperar("el cliente recibe el aviso de que paga al recibir", "GET", "/notificaciones", { token: maria }, 200,
+        (datos) => datos.notificaciones.some((n) => n.tipo === "pedido_creado" && n.mensaje.includes(`#${idL}`) && n.mensaje.includes("efectivo")));
+    await esperar("la libreria se entera apenas se confirma", "GET", "/notificaciones", { token: libreria }, 200,
+        (datos) => datos.notificaciones.some((n) => n.mensaje.includes(`#${idL}`) && n.mensaje.includes("efectivo")));
+    // Lucia cerro sesion en "Semana 14 - Sesiones" (su token de antes ya no sirve) y al
+    // cerrarla dejo de estar en servicio: entra de nuevo y se pone disponible, como haria ella.
+    const luciaDeNuevo = await login("/inicioSesionRepartidor", { email: "lucia.repartidor@test.com", contrasena: CONTRASENA });
+    await esperar("Lucia vuelve a ponerse en servicio", "PATCH", "/repartidor/disponibilidad", { token: luciaDeNuevo, body: { disponible: true } }, 200);
+    await esperar("y los repartidores tambien", "GET", "/notificaciones", { token: luciaDeNuevo }, 200,
+        (datos) => datos.notificaciones.some((n) => n.mensaje.includes(`#${idL}`) && n.mensaje.includes("efectivo")));
+
+    await esperar("Lucia ve que se cobra en efectivo y cuanto", "GET", "/pedido/listar", { token: luciaDeNuevo }, 200,
+        (datos) => datos.pedidos.some((p) => p.id === idL && p.metodo_pago === "efectivo" && mismoMonto(p.total_a_pagar, pedidoLibreria.total_a_pagar)));
+    await esperar("Lucia toma el pedido en efectivo", "PATCH", `/pedido/asignar/${idL}`, { token: luciaDeNuevo }, 200,
+        (datos) => datos.pedido.metodo_pago === "efectivo" && mismoMonto(datos.pedido.total_a_pagar, pedidoLibreria.total_a_pagar));
+    await esperar("en su pedido en curso tambien", "GET", "/repartidor/entregas", { token: luciaDeNuevo }, 200,
+        (datos) => datos.en_curso?.id === idL && datos.en_curso.metodo_pago === "efectivo" &&
+                   mismoMonto(datos.en_curso.total_a_pagar, pedidoLibreria.total_a_pagar));
+
+    const enCaminoEfectivo = await esperar("el cliente ve el codigo de entrega", "GET", `/pedidos/${idL}`, { token: maria }, 200,
+        (datos) => datos.pedido.estado === "en_camino" && /^\d{8}$/.test(datos.pedido.codigo_entrega));
+    await esperar("al entregar, Lucia cobra el efectivo", "PATCH", `/pedido/entrega/${idL}`,
+        { token: luciaDeNuevo, body: { codigoPedido: enCaminoEfectivo.json?.datos?.pedido?.codigo_entrega } }, 200,
+        (datos) => datos.cobrado_en_efectivo === true);
+    await esperar("el pedido queda entregado y el pago cobrado", "GET", `/pedidos/${idL}`, { token: maria }, 200,
+        (datos) => datos.pedido.estado === "entregado" && datos.pedido.pago.estado === "aprobado" && Boolean(datos.pedido.pago.fecha_pago));
+    await esperar("la venta de la libreria no suma el envio", "GET", `/comercio/ventas/${idL}`, { token: libreria }, 200,
+        (datos) => mismoMonto(datos.venta.total, pedidoLibreria.total));
+    await esperar("el administrador ve el medio de pago y el total", "GET", `/admin/pedidos/${idL}`, { token: admin }, 200,
+        (datos) => datos.pedido.metodo_pago === "efectivo" && mismoMonto(datos.pedido.total_a_pagar, pedidoLibreria.total_a_pagar) &&
+                   mismoMonto(datos.pedido.costo_envio, pedidoLibreria.costo_envio));
+
+    await esperar("un administrador cancela el pedido en efectivo de la ferreteria", "PATCH", `/admin/pedidos/${idF}/cancelar`,
+        { token: admin, body: { motivo: "Prueba del efectivo" } }, 200,
+        (datos) => datos.reembolso_manual === false);
+    await esperar("no se cobro: el pago queda fallido", "GET", `/pedidos/${idF}`, { token: maria }, 200,
+        (datos) => datos.pedido.estado === "cancelado" && datos.pedido.pago.estado === "fallido" &&
+                   datos.pedido.pago.motivo_rechazo.includes("no se cobró"));
+
+    await esperar("el carrito ya no existe despues de confirmar", "POST", "/carrito/envio", { token: maria, body: {} }, 404);
+
+    // -----------------------------------------------------------------------
     seccion("Semana 14 - Limite de intentos (va ultimo: bloquea los logins un rato)");
     // -----------------------------------------------------------------------
     let limitado = false;

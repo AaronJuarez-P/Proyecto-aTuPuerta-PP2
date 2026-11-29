@@ -90,7 +90,7 @@ export default function Pedidos() {
 
                   <div>
                     <span>Total</span>
-                    <strong>{formatearPrecio(pedido.total)}</strong>
+                    <strong>{formatearPrecio(pedido.total_a_pagar)}</strong>
                   </div>
 
                   <div>

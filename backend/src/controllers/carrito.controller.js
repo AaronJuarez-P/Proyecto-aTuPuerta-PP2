@@ -1,9 +1,15 @@
 const database = require("../database/database");
 const { calcularRuta, geocodificarDireccion, estimarMinutos } = require("../services/maps.service");
 const { asegurarCoordenadasComercio, asegurarCoordenadasCliente } = require("../services/ubicacion.service");
-const { calcularComision } = require("../services/pedido.service");
+const {
+    METODOS_PAGO,
+    calcularComision,
+    calcularCostoEnvio,
+    cambiarEstadoPedido,
+    crearCobroEfectivo
+} = require("../services/pedido.service");
 const { registrarAuditoriaPedido } = require("../services/auditoria.service");
-const { enviarNotificaciones } = require("./notificaciones.controller");
+const { enviarNotificaciones, enviarNotificacionRepartidores } = require("./notificaciones.controller");
 const { obtenerIdValido } = require("../utils/validacion");
 
 // Tope de pedidos.distancia_km, que es DECIMAL(6,2). Una direccion mal geocodificada
@@ -16,12 +22,23 @@ const distanciaFallbackKm = () => {
     return Number.isFinite(valor) ? valor : 3;
 };
 
-// Distancia, tiempo y comision del envio de un comercio al domicilio del cliente.
+const responderError = (res, codigo, mensaje) => {
+    return res.status(codigo).json({
+        codigo,
+        estado: "error",
+        datos: { mensaje }
+    });
+};
+
+// Distancia, tiempo, comision y costo del envio de un comercio al domicilio del cliente.
 //
 // NUNCA tira y NUNCA deja de devolver un valor. distancia_km, tiempo_estimado y
 // comision son NOT NULL, asi que hay que poner algo si o si, y un pedido que no se
 // puede crear porque Mapbox no contesto es una caida de produccion regalada. Los tres
 // valores son informativos mas una comision que el negocio puede absorber.
+//
+// comision es lo que gana el repartidor y costo_envio lo que paga el cliente (hoy es lo
+// mismo, ver calcularCostoEnvio).
 //
 // origen_datos dice de donde salio cada numero ('mapbox', 'mock', 'estimado' o
 // 'fallback'), para que la degradacion no sea silenciosa.
@@ -33,6 +50,7 @@ const calcularEnvio = async (origen, destino) => {
             distancia_km: distanciaKm,
             tiempo_estimado: estimarMinutos(distanciaKm),
             comision: calcularComision(distanciaKm),
+            costo_envio: calcularCostoEnvio(distanciaKm),
             origen_datos: 'fallback'
         };
     }
@@ -44,8 +62,138 @@ const calcularEnvio = async (origen, destino) => {
         distancia_km: distanciaKm,
         tiempo_estimado: ruta.duracionMinutos,
         comision: calcularComision(distanciaKm),
+        costo_envio: calcularCostoEnvio(distanciaKm),
         origen_datos: ruta.origenDatos
     };
+};
+
+// La FASE 1 de confirmarCarrito (ver abajo), sacada a una funcion para que cotizarEnvio
+// haga EXACTAMENTE la misma cuenta: lo que el cliente ve en el carrito y en el checkout es
+// lo que despues se cobra. No abre ninguna transaccion ni lockea nada, porque habla con
+// Mapbox y esa llamada nunca va adentro de una transaccion.
+//
+// Devuelve { error: { codigo, mensaje } } o
+// { cliente, carritoId, direccionEntrega, destino, comercios, envioPorComercio }.
+// envioPorComercio es un Map con el id del comercio como string: mas abajo se busca con
+// Object.keys(), que devuelve strings.
+const calcularEnviosDelCarrito = async ({ idUsuario, direccionBody }) => {
+    const [clientes] = await database.query(
+        `SELECT id, direccion_entrega, latitud, longitud FROM clientes WHERE usuario_id = ?`,
+        [idUsuario]
+    );
+
+    if (clientes.length === 0) {
+        return { error: { codigo: 404, mensaje: "No existe un perfil de cliente para este usuario" } };
+    }
+    const cliente = clientes[0];
+
+    const [carritos] = await database.query(
+        `SELECT id FROM carritos WHERE cliente_id = ?`,
+        [cliente.id]
+    );
+
+    if (carritos.length === 0) {
+        return { error: { codigo: 404, mensaje: "No tenés un carrito activo" } };
+    }
+    const carritoId = carritos[0].id;
+
+    // La direccion se resuelve aca arriba porque es lo que define el destino de
+    // todas las rutas. Antes se validaba adentro de la transaccion, donde no
+    // necesitaba estar.
+    let direccionEntrega = cliente.direccion_entrega;
+    let usaDireccionDelPerfil = true;
+
+    if (direccionBody !== undefined) {
+        const direccionLimpia = String(direccionBody).trim();
+
+        if (direccionLimpia.length === 0 || direccionLimpia.length > 200) {
+            return { error: { codigo: 400, mensaje: "direccion_entrega inválida (debe tener entre 1 y 200 caracteres)" } };
+        }
+
+        direccionEntrega = direccionLimpia;
+        usaDireccionDelPerfil = false;
+    }
+
+    // Si usa la direccion de su perfil y el cliente ya tiene coordenadas, se
+    // reusan sin gastar una llamada. Una direccion puntual del body se geocodifica
+    // pero NO se guarda en clientes: es una entrega suelta, no un cambio de perfil.
+    const destino = usaDireccionDelPerfil
+        ? await asegurarCoordenadasCliente(database, cliente)
+        : await geocodificarDireccion(direccionEntrega);
+
+    // Los comercios del carrito, sin lockear nada: solo para saber cuantas rutas
+    // hay que calcular y desde donde.
+    const [comercios] = await database.query(
+        `SELECT DISTINCT c.id, c.direccion, c.latitud, c.longitud
+         FROM items_carrito ic
+         INNER JOIN productos p ON p.id = ic.producto_id
+         INNER JOIN comercios c ON c.id = p.comercio_id
+         WHERE ic.carrito_id = ?`,
+        [carritoId]
+    );
+
+    if (comercios.length === 0) {
+        return { error: { codigo: 400, mensaje: "El carrito está vacío" } };
+    }
+
+    // En paralelo: las rutas de comercios distintos son independientes entre si.
+    // Con N comercios la espera del peor caso es un timeout, no N timeouts.
+    const envios = await Promise.all(
+        comercios.map(async (comercio) => {
+            const origen = await asegurarCoordenadasComercio(database, comercio);
+            return [String(comercio.id), await calcularEnvio(origen, destino)];
+        })
+    );
+
+    return { cliente, carritoId, direccionEntrega, destino, comercios, envioPorComercio: new Map(envios) };
+};
+
+// POST /api/carrito/envio
+// Body opcional: { direccion_entrega } (la misma regla que confirmar)
+//
+// Cuanto va a costar el envio de cada pedido del carrito, ANTES de confirmar. Hay un envio
+// por comercio porque confirmar crea un pedido por comercio y cada uno lo lleva un
+// repartidor. Usa la misma cuenta que confirmar (calcularEnviosDelCarrito), asi que lo
+// que se cotiza es lo que se cobra.
+//
+// No va dentro de GET /carrito/listar a proposito: el contador del header lo pide todo el
+// tiempo, y con Mapbox real cada vez serian llamadas de mas. Lo piden solo el carrito y el
+// checkout.
+const cotizarEnvio = async (req, res) => {
+    try {
+        const fase1 = await calcularEnviosDelCarrito({
+            idUsuario: req.usuario.id,
+            direccionBody: req.body?.direccion_entrega
+        });
+
+        if (fase1.error) {
+            return responderError(res, fase1.error.codigo, fase1.error.mensaje);
+        }
+
+        const envios = fase1.comercios.map((comercio) => {
+            const envio = fase1.envioPorComercio.get(String(comercio.id));
+
+            return {
+                comercio_id: comercio.id,
+                distancia_km: envio.distancia_km,
+                tiempo_estimado: envio.tiempo_estimado,
+                costo_envio: envio.costo_envio,
+                origen_datos: envio.origen_datos
+            };
+        });
+
+        const totalEnvio = Number(envios.reduce((suma, envio) => suma + envio.costo_envio, 0).toFixed(2));
+
+        return res.status(200).json({
+            codigo: 200,
+            estado: "exito",
+            datos: { envios, total_envio: totalEnvio }
+        });
+
+    } catch (error) {
+        console.error(error);
+        return responderError(res, 500, "Error interno del servidor");
+    }
 };
 
 const agregarAlCarrito = async (req, res) => {
@@ -551,97 +699,34 @@ const confirmarCarrito = async (req, res) => {
     try {
         const idUsuario = req.usuario.id;
 
+        // Como eligio pagar en el checkout. Sin decirlo queda en mercadopago, que es lo
+        // unico que habia antes: asi las guias y las pruebas viejas siguen andando igual.
+        // Se valida antes de la fase 1 para no gastar una llamada a Mapbox en un pedido que
+        // se va a rechazar.
+        const metodoPago = req.body?.metodo_pago === undefined ? 'mercadopago' : req.body.metodo_pago;
+
+        if (!METODOS_PAGO.includes(metodoPago)) {
+            return responderError(res, 400, `metodo_pago tiene que ser uno de: ${METODOS_PAGO.join(', ')}`);
+        }
+
+        const enEfectivo = metodoPago === 'efectivo';
+
         // ---------------------------------------------------------------
         // FASE 1 - lectura y calculo de rutas, contra el pool
         // ---------------------------------------------------------------
 
-        const [clientes] = await database.query(
-            `SELECT id, direccion_entrega, latitud, longitud FROM clientes WHERE usuario_id = ?`,
-            [idUsuario]
-        );
+        // Los pasos de esta fase viven en calcularEnviosDelCarrito, que usa tambien
+        // cotizarEnvio: lo que se cotiza en el carrito es lo que se cobra aca.
+        const fase1 = await calcularEnviosDelCarrito({
+            idUsuario,
+            direccionBody: req.body?.direccion_entrega
+        });
 
-        if (clientes.length === 0) {
-            return res.status(404).json({
-                codigo: 404,
-                estado: "error",
-                datos: { mensaje: "No existe un perfil de cliente para este usuario" }
-            });
-        }
-        const cliente = clientes[0];
-
-        const [carritos] = await database.query(
-            `SELECT id FROM carritos WHERE cliente_id = ?`,
-            [cliente.id]
-        );
-
-        if (carritos.length === 0) {
-            return res.status(404).json({
-                codigo: 404,
-                estado: "error",
-                datos: { mensaje: "No tenés un carrito activo" }
-            });
-        }
-        const carritoId = carritos[0].id;
-
-        // La direccion se resuelve aca arriba porque es lo que define el destino de
-        // todas las rutas. Antes se validaba adentro de la transaccion, donde no
-        // necesitaba estar.
-        let direccionEntrega = cliente.direccion_entrega;
-        let usaDireccionDelPerfil = true;
-
-        if (req.body?.direccion_entrega !== undefined) {
-            const direccionBody = String(req.body.direccion_entrega).trim();
-
-            if (direccionBody.length === 0 || direccionBody.length > 200) {
-                return res.status(400).json({
-                    codigo: 400,
-                    estado: "error",
-                    datos: { mensaje: "direccion_entrega inválida (debe tener entre 1 y 200 caracteres)" }
-                });
-            }
-
-            direccionEntrega = direccionBody;
-            usaDireccionDelPerfil = false;
+        if (fase1.error) {
+            return responderError(res, fase1.error.codigo, fase1.error.mensaje);
         }
 
-        // Si usa la direccion de su perfil y el cliente ya tiene coordenadas, se
-        // reusan sin gastar una llamada. Una direccion puntual del body se geocodifica
-        // pero NO se guarda en clientes: es una entrega suelta, no un cambio de perfil.
-        const destino = usaDireccionDelPerfil
-            ? await asegurarCoordenadasCliente(database, cliente)
-            : await geocodificarDireccion(direccionEntrega);
-
-        // Los comercios del carrito, sin lockear nada: solo para saber cuantas rutas
-        // hay que calcular y desde donde.
-        const [comerciosCarrito] = await database.query(
-            `SELECT DISTINCT c.id, c.direccion, c.latitud, c.longitud
-             FROM items_carrito ic
-             INNER JOIN productos p ON p.id = ic.producto_id
-             INNER JOIN comercios c ON c.id = p.comercio_id
-             WHERE ic.carrito_id = ?`,
-            [carritoId]
-        );
-
-        if (comerciosCarrito.length === 0) {
-            return res.status(400).json({
-                codigo: 400,
-                estado: "error",
-                datos: { mensaje: "El carrito está vacío" }
-            });
-        }
-
-        // En paralelo: las rutas de comercios distintos son independientes entre si.
-        // Con N comercios la espera del peor caso es un timeout, no N timeouts.
-        const envios = await Promise.all(
-            comerciosCarrito.map(async (comercio) => {
-                const origen = await asegurarCoordenadasComercio(database, comercio);
-                return [String(comercio.id), await calcularEnvio(origen, destino)];
-            })
-        );
-
-        // Las claves se normalizan con String() en los dos lados porque mas abajo se
-        // busca con Object.keys(), que devuelve strings.
-        const envioPorComercio = new Map(envios);
+        const { cliente, carritoId, direccionEntrega, destino, envioPorComercio } = fase1;
 
         // ---------------------------------------------------------------
         // FASE 2 - transaccion: lock de productos, stock y alta de pedidos
@@ -722,6 +807,8 @@ const confirmarCarrito = async (req, res) => {
         }
 
         const pedidosCreados = [];
+        // Lo que hace falta para avisar, despues del commit, de los pedidos en efectivo
+        const avisosEfectivo = [];
 
         // Un pedido por cada comercio presente en el carrito.
         for (const comercioId of Object.keys(itemsPorComercio)) {
@@ -748,13 +835,14 @@ const confirmarCarrito = async (req, res) => {
                 `INSERT INTO pedidos
                     (cliente_id, comercio_id, estado, direccion_entrega,
                      destino_latitud, destino_longitud, total,
-                     distancia_km, tiempo_estimado, comision)
-                 VALUES (?, ?, 'pago_espera', ?, ?, ?, ?, ?, ?, ?)`,
+                     distancia_km, tiempo_estimado, comision, costo_envio, metodo_pago)
+                 VALUES (?, ?, 'pago_espera', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 [
                     cliente.id, comercioId, direccionEntrega,
                     destino?.latitud ?? null, destino?.longitud ?? null,
                     totalComercio,
-                    envio.distancia_km, envio.tiempo_estimado, envio.comision
+                    envio.distancia_km, envio.tiempo_estimado, envio.comision, envio.costo_envio,
+                    metodoPago
                 ]);
 
             const pedidoId = resultadoPedido.insertId;
@@ -782,18 +870,47 @@ const confirmarCarrito = async (req, res) => {
                 );
             }
 
+            // Lo que paga el cliente: los productos mas el envio
+            const totalAPagar = Number((totalComercio + envio.costo_envio).toFixed(2));
+
+            // En efectivo no hay nada que esperar: el pedido sale directo a preparacion, con
+            // su pago 'pendiente' que dice cuanto cobrar al entregar (ver el encabezado de
+            // "Pago en efectivo" en pedido.service.js). Va despues de los items y el stock,
+            // y en la misma transaccion: o queda todo, o no queda nada.
+            if (enEfectivo) {
+                await crearCobroEfectivo(connection, { pedidoId, monto: totalAPagar });
+                await cambiarEstadoPedido(connection, {
+                    pedidoId,
+                    nuevoEstado: 'en_preparacion',
+                    usuarioId: idUsuario,
+                    detalle: 'se paga en efectivo al recibirlo'
+                });
+
+                avisosEfectivo.push({
+                    pedidoId,
+                    comercio: itemsDelComercio[0].comercio_nombre,
+                    comercioUsuarioId: itemsDelComercio[0].comercio_usuario_id,
+                    totalAPagar
+                });
+            }
+
             pedidosCreados.push({
                 pedidoId,
                 comercioId,
                 comercio: itemsDelComercio[0].comercio_nombre,
+                metodo_pago: metodoPago,
+                estado: enEfectivo ? 'en_preparacion' : 'pago_espera',
                 total: totalComercio,
+                costo_envio: envio.costo_envio,
+                total_a_pagar: totalAPagar,
                 distancia_km: envio.distancia_km,
                 tiempo_estimado: envio.tiempo_estimado,
                 comision: envio.comision,
                 origen_datos: envio.origen_datos
             });
 
-            // Sin notificación al comercio acá: todavía no hay pago confirmado.
+            // Sin notificación al comercio acá si espera un pago online: todavía no hay pago
+            // confirmado. En efectivo se avisa despues del commit (ver mas abajo).
         }
 
         await connection.query(`DELETE FROM items_carrito WHERE carrito_id = ?`, [carritoId]);
@@ -803,12 +920,38 @@ const confirmarCarrito = async (req, res) => {
 
         // Semana 11 (CU27): "pedido confirmado". Al cliente si, al comercio todavia no:
         // el comercio se entera cuando se aprueba el pago (ver pago.controller.js).
-        for (const pedido of pedidosCreados) {
+        if (!enEfectivo) {
+            for (const pedido of pedidosCreados) {
+                await enviarNotificaciones(idUsuario, {
+                    tipo: "pedido_creado",
+                    titulo: "Pedido creado",
+                    mensaje: `Creaste el pedido #${pedido.pedidoId} en ${pedido.comercio}. Pagalo para que el comercio lo empiece a preparar.`,
+                    url: `/cliente/pedidos/${pedido.pedidoId}`
+                });
+            }
+        }
+
+        // En efectivo el pedido ya esta en preparacion, asi que se avisa a los tres a la vez,
+        // igual que cuando se aprueba un pago online (ver aplicarResultadoPago).
+        for (const aviso of avisosEfectivo) {
             await enviarNotificaciones(idUsuario, {
                 tipo: "pedido_creado",
-                titulo: "Pedido creado",
-                mensaje: `Creaste el pedido #${pedido.pedidoId} en ${pedido.comercio}. Pagalo para que el comercio lo empiece a preparar.`,
-                url: `/cliente/pedidos/${pedido.pedidoId}`
+                titulo: "Pedido confirmado",
+                mensaje: `Creaste el pedido #${aviso.pedidoId} en ${aviso.comercio}. Ya lo están preparando: pagás $${aviso.totalAPagar} en efectivo cuando te lo entreguen.`,
+                url: `/cliente/pedidos/${aviso.pedidoId}`
+            });
+
+            await enviarNotificaciones(aviso.comercioUsuarioId, {
+                tipo: "pedido_creado",
+                titulo: "Nuevo pedido",
+                mensaje: `Tenés un nuevo pedido #${aviso.pedidoId} para preparar. Se paga en efectivo al recibirlo.`,
+                url: `/comercio/pedidos/${aviso.pedidoId}`
+            });
+
+            await enviarNotificacionRepartidores({
+                titulo: "Nuevo pedido disponible",
+                mensaje: `Se creó el pedido #${aviso.pedidoId} y está disponible para repartir. Se cobra en efectivo.`,
+                url: "/repartidor/pedidos"
             });
         }
 
@@ -816,7 +959,9 @@ const confirmarCarrito = async (req, res) => {
             codigo: 201,
             estado: "exito",
             datos: {
-                mensaje: "Pedido confirmado correctamente, listo para pagar",
+                mensaje: enEfectivo
+                    ? "Pedido confirmado: se paga en efectivo al recibirlo"
+                    : "Pedido confirmado correctamente, listo para pagar",
                 pedidos: pedidosCreados
             }
         });
@@ -838,6 +983,7 @@ module.exports = {
     agregarAlCarrito,
     actualizarCantidadCarrito,
     eliminarProductoCarrito,
+    cotizarEnvio,
     confirmarCarrito,
     listarProductosCarrito
 };

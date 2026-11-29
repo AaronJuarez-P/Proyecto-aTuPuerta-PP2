@@ -86,7 +86,10 @@ export default function AdminPedido() {
                       <strong>{formatearPrecio(item.subtotal)}</strong>
                     </div>
                   ))}
-                  <div className="dato-fila"><span>Total</span><strong>{formatearPrecio(pedido.total)}</strong></div>
+                  <div className="dato-fila"><span>Subtotal</span><strong>{formatearPrecio(pedido.total)}</strong></div>
+                  <div className="dato-fila"><span>Envío</span><strong>{formatearPrecio(pedido.costo_envio)}</strong></div>
+                  <div className="dato-fila"><span>Total a pagar</span><strong>{formatearPrecio(pedido.total_a_pagar)}</strong></div>
+                  <div className="dato-fila"><span>Medio de pago</span><strong>{METODOS_PAGO[pedido.metodo_pago] ?? pedido.metodo_pago}</strong></div>
                   <div className="dato-fila"><span>Comisión del repartidor</span><strong>{formatearPrecio(pedido.comision)}</strong></div>
                   <div className="dato-fila">
                     <span>Recorrido estimado</span>
@@ -158,7 +161,7 @@ export default function AdminPedido() {
                   <h2>Pago</h2>
                   {pedido.pago ? (
                     <>
-                      <div className="dato-fila"><span>Estado</span><strong><EstadoBadge tipo="pago" estado={pedido.pago.estado} /></strong></div>
+                      <div className="dato-fila"><span>Estado</span><strong><EstadoBadge tipo={pedido.metodo_pago === 'efectivo' ? 'cobro' : 'pago'} estado={pedido.pago.estado} /></strong></div>
                       <div className="dato-fila"><span>Método</span><strong>{METODOS_PAGO[pedido.pago.metodo] ?? pedido.pago.metodo}</strong></div>
                       <div className="dato-fila"><span>Monto</span><strong>{formatearPrecio(pedido.pago.monto)}</strong></div>
                       {pedido.pago.referencia_externa && <div className="dato-fila"><span>Referencia</span><strong>{pedido.pago.referencia_externa}</strong></div>}

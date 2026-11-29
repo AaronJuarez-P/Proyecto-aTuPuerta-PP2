@@ -26,7 +26,7 @@ const responderError = (res, codigo, mensaje, extra = {}) => {
 // mismos textos: el cliente ya conoce esos mensajes.
 const buscarPedidoPropio = async (conexion, pedidoId, clienteId, { bloquear = false } = {}) => {
     const [pedidos] = await conexion.query(
-        `SELECT id, cliente_id, estado FROM pedidos WHERE id = ? ${bloquear ? 'FOR UPDATE' : ''}`,
+        `SELECT id, cliente_id, estado, metodo_pago FROM pedidos WHERE id = ? ${bloquear ? 'FOR UPDATE' : ''}`,
         [pedidoId]
     );
 
@@ -95,7 +95,9 @@ const listarMisPedidos = async (req, res) => {
         );
 
         const [pedidos] = await database.query(
-            `SELECT pe.id, pe.estado, pe.total, pe.direccion_entrega, pe.motivo_cancelacion,
+            `SELECT pe.id, pe.estado, pe.metodo_pago, pe.total, pe.costo_envio,
+                    (pe.total + pe.costo_envio) AS total_a_pagar,
+                    pe.direccion_entrega, pe.motivo_cancelacion,
                     pe.created_at, pe.updated_at,
                     co.id AS comercio_id, co.nombre AS comercio,
                     (SELECT COALESCE(SUM(ip.cantidad), 0)
@@ -116,6 +118,8 @@ const listarMisPedidos = async (req, res) => {
                 pedidos: pedidos.map((pedido) => ({
                     ...pedido,
                     total: Number(pedido.total),
+                    costo_envio: Number(pedido.costo_envio),
+                    total_a_pagar: Number(pedido.total_a_pagar),
                     cantidad_productos: Number(pedido.cantidad_productos)
                 })),
                 paginacion: { pagina, limite, total: total[0].cantidad }
@@ -141,7 +145,8 @@ const obtenerMiPedido = async (req, res) => {
         }
 
         const [pedidos] = await database.query(
-            `SELECT pe.id, pe.cliente_id, pe.estado, pe.total, pe.direccion_entrega, pe.codigo,
+            `SELECT pe.id, pe.cliente_id, pe.estado, pe.metodo_pago, pe.total, pe.costo_envio,
+                    (pe.total + pe.costo_envio) AS total_a_pagar, pe.direccion_entrega, pe.codigo,
                     pe.motivo_cancelacion, pe.distancia_km, pe.tiempo_estimado,
                     pe.created_at, pe.updated_at,
                     co.id AS comercio_id, co.nombre AS comercio, co.direccion AS direccion_comercio,
@@ -189,6 +194,8 @@ const obtenerMiPedido = async (req, res) => {
                 pedido: {
                     ...pedido,
                     total: Number(pedido.total),
+                    costo_envio: Number(pedido.costo_envio),
+                    total_a_pagar: Number(pedido.total_a_pagar),
                     distancia_km: Number(pedido.distancia_km),
                     codigo_entrega: pedido.estado === 'en_camino' ? codigo : null,
                     items: items.map((item) => ({
@@ -436,7 +443,14 @@ const cancelarMiPedido = async (req, res) => {
 
         if (pedido.estado !== 'pago_espera') {
             await connection.rollback();
-            return responderError(res, 409, `El pedido está en estado "${pedido.estado}". Solo se puede cancelar un pedido que todavía no pagaste; si ya lo pagaste, hacé un reclamo`);
+
+            // Un pedido en efectivo nunca espera un pago: sale directo a preparacion, asi
+            // que "todavia no pagaste" no explica nada. La salida es la misma, un reclamo.
+            const aclaracion = pedido.metodo_pago === 'efectivo'
+                ? 'Los pedidos en efectivo pasan directo a preparación, así que ya no se cancelan desde acá: hacé un reclamo'
+                : 'Solo se puede cancelar un pedido que todavía no pagaste; si ya lo pagaste, hacé un reclamo';
+
+            return responderError(res, 409, `El pedido está en estado "${pedido.estado}". ${aclaracion}`);
         }
 
         // En pago_espera todavia no hay repartidor, asi que no hay nada que bloquear

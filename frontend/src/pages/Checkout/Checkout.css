@@ -280,6 +280,7 @@
 }
 
 .payment-option input {
+  flex-shrink: 0;
   width: 18px;
   height: 18px;
 
@@ -294,6 +295,8 @@
   align-items: center;
   justify-content: center;
 
+  /* Sin flex-shrink el texto largo de una opcion lo achicaba y el texto no arrancaba en el mismo lugar */
+  flex-shrink: 0;
   width: 38px;
   height: 38px;
 
@@ -411,6 +414,11 @@
   display: flex;
   flex-direction: column;
   gap: 18px;
+}
+
+/* Cada comercio es un pedido aparte: los grupos no se pegan entre si */
+.summary-products + .summary-products {
+  margin-top: 22px;
 }
 
 .summary-product {
@@ -677,15 +685,39 @@
   color: #ffffff;
 }
 
-/* El pago no se elige acá: la tarjeta solo informa */
-.pago-informativo {
-  cursor: default;
+/* Las tres formas de pagar, una debajo de la otra */
+.payment-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
-.pago-informativo:hover {
-  background: #ffffff;
-  border-color: var(--border);
-  transform: none;
+/* Lo que se suma a los productos antes del total: productos y envío */
+.summary-lineas {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  margin-top: 22px;
+
+  color: var(--ink-soft);
+  font-size: 0.88rem;
+}
+
+.summary-lineas > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 15px;
+}
+
+.summary-lineas > div > span:last-child {
+  color: var(--ink);
+  font-weight: 700;
+  text-align: right;
+}
+
+.summary-lineas + .summary-total {
+  margin-top: 14px;
 }
 
 .enlace-boton {

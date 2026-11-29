@@ -151,8 +151,10 @@ el socket: `urlImagen(nombre)` (`utils/imagenes.js`) arma la URL, o devuelve `nu
 ## Modos de prueba del backend
 
 - **Pago (`MP_MODO=mock`)**: el detalle del pedido muestra un simulador para aprobar o
-  rechazar el pago. Con `sandbox`, el front redirige a MercadoPago, y el backend devuelve al
-  navegador al pedido si tiene `FRONT_URL` en su `.env`.
+  rechazar el pago, tanto con tarjeta de crédito como con MercadoPago (se elige en el
+  checkout, junto con el efectivo). Con efectivo no hay simulador: el pedido sale directo a
+  preparación y se cobra cuando el repartidor entrega. Con `sandbox`, el front redirige a
+  MercadoPago, y el backend devuelve al navegador al pedido si tiene `FRONT_URL` en su `.env`.
 - **Mapas (`MAPS_MODO=mock`)**: no llega una ruta real y el mapa dibuja una línea recta
   punteada. El panel del repartidor muestra "Simular avance" para la demo sin GPS (también
   aparece siempre en desarrollo). Con `MAPS_MODO=real` el mapa dibuja la ruta de Mapbox y

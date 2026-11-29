@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
-import { Check, CreditCard, MapPin, Motorbike, Package, Repeat, Store, Timer, X } from 'lucide-react'
+import { Banknote, Check, CreditCard, MapPin, Motorbike, Package, Repeat, Store, Timer, X } from 'lucide-react'
 import {
   cancelarMiPedido,
   iniciarPago,
@@ -58,16 +58,17 @@ function aplicarPing(seguimiento, { ubicacion, eta, ruta, retirado }) {
   }
 }
 
-function LineaDeTiempo({ estado }) {
+// recorrido: los pasos que tiene este pedido. Uno en efectivo no pasa por pago_espera.
+function LineaDeTiempo({ estado, recorrido }) {
   if (estado === 'cancelado') {
     return null
   }
 
-  const actual = RECORRIDO_PEDIDO.indexOf(estado)
+  const actual = recorrido.indexOf(estado)
 
   return (
     <ol className="linea-tiempo" aria-label="Estado del pedido">
-      {RECORRIDO_PEDIDO.map((paso, indice) => (
+      {recorrido.map((paso, indice) => (
         <li
           key={paso}
           className={indice < actual ? 'hecho' : indice === actual ? 'actual' : ''}
@@ -238,6 +239,13 @@ export default function Pedido() {
 
   const datosSeguimiento = seguimiento.datos
 
+  // Un pedido en efectivo no espera ningun pago: sale directo a preparacion y se cobra al
+  // entregarlo (el pago de MercadoPago no existe para el)
+  const esEfectivo = pedido.metodo_pago === 'efectivo'
+  const recorrido = esEfectivo ? RECORRIDO_PEDIDO.slice(1) : RECORRIDO_PEDIDO
+  const conTarjeta = pedido.metodo_pago === 'tarjeta_credito'
+  const medioOnline = conTarjeta ? 'tarjeta de crédito' : 'MercadoPago'
+
   return (
     <main className="pedido-page">
       <section className="pedido-container">
@@ -260,7 +268,7 @@ export default function Pedido() {
           </div>
         </div>
 
-        <LineaDeTiempo estado={estado} />
+        <LineaDeTiempo estado={estado} recorrido={recorrido} />
 
         {vueltaDePago && estado === 'pago_espera' && TEXTO_VUELTA_DE_PAGO[vueltaDePago] && (
           <p className="aviso-form aviso-form-info pedido-aviso">{TEXTO_VUELTA_DE_PAGO[vueltaDePago]}</p>
@@ -270,8 +278,8 @@ export default function Pedido() {
           <section className="pedido-card pedido-accion">
             <h2>Falta el pago</h2>
             <p>
-              Pagá {formatearPrecio(pedido.total)} para que {pedido.comercio} empiece a preparar tu pedido.
-              Hasta que lo pagues, el stock queda reservado para vos.
+              Pagá {formatearPrecio(pedido.total_a_pagar)} con {medioOnline} para que {pedido.comercio} empiece
+              a preparar tu pedido. Hasta que lo pagues, el stock queda reservado para vos.
             </p>
 
             <MensajeError error={pago.error} />
@@ -280,7 +288,7 @@ export default function Pedido() {
               <div className="simulador-pago">
                 <p>
                   <strong>Modo de prueba.</strong> El backend tiene MercadoPago simulado
-                  (<code>MP_MODO=mock</code>): elegí cómo sale el pago.
+                  (<code>MP_MODO=mock</code>): elegí cómo sale el pago{conTarjeta ? ' con tarjeta' : ''}.
                 </p>
                 <div className="acciones">
                   <button type="button" className="boton boton-primario" disabled={pago.procesando} onClick={() => simular('approved')}>
@@ -294,13 +302,23 @@ export default function Pedido() {
             ) : (
               <div className="acciones">
                 <button type="button" className="boton boton-primario" disabled={pago.procesando} onClick={pagar}>
-                  {pago.procesando ? 'Abriendo MercadoPago…' : <><CreditCard size={18} /> Pagar {formatearPrecio(pedido.total)} con MercadoPago</>}
+                  {pago.procesando ? 'Abriendo MercadoPago…' : <><CreditCard size={18} /> Pagar {formatearPrecio(pedido.total_a_pagar)} con {medioOnline}</>}
                 </button>
                 <button type="button" className="boton boton-secundario" onClick={() => setModal({ tipo: 'cancelar' })}>
                   Cancelar pedido
                 </button>
               </div>
             )}
+          </section>
+        )}
+
+        {esEfectivo && !ESTADOS_TERMINALES.includes(estado) && (
+          <section className="pedido-card pedido-accion pedido-efectivo">
+            <h2><Banknote size={20} /> Pagás en efectivo</h2>
+            <p>
+              Pagale {formatearPrecio(pedido.total_a_pagar)} al repartidor cuando te entregue el pedido.
+              {pedido.estado === 'en_camino' ? '' : ' El comercio ya lo está preparando.'}
+            </p>
           </section>
         )}
 
@@ -385,9 +403,16 @@ export default function Pedido() {
               ))}
             </div>
 
+            {pedido.costo_envio > 0 && (
+              <div className="pedido-envio">
+                <span>Envío</span>
+                <strong>{formatearPrecio(pedido.costo_envio)}</strong>
+              </div>
+            )}
+
             <div className="pedido-total">
               <span>Total</span>
-              <strong>{formatearPrecio(pedido.total)}</strong>
+              <strong>{formatearPrecio(pedido.total_a_pagar)}</strong>
             </div>
           </section>
 
@@ -420,7 +445,7 @@ export default function Pedido() {
                 <>
                   <div className="detail-row">
                     <span>Estado</span>
-                    <strong><EstadoBadge tipo="pago" estado={pedido.pago.estado} /></strong>
+                    <strong><EstadoBadge tipo={esEfectivo ? 'cobro' : 'pago'} estado={pedido.pago.estado} /></strong>
                   </div>
                   <div className="detail-row">
                     <span>Método</span>

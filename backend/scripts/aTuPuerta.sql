@@ -180,10 +180,19 @@ CREATE TABLE pedidos (
 -- para que el repartidor pueda ver y decidir con estos datos antes de
 -- tomar el pedido, y para que el pago no cambie según cuándo se consulte.
 -- (codigo NO se agrega acá: ya viene en el CREATE TABLE de arriba.)
+--
+-- costo_envio es lo que paga el cliente por el viaje, y metodo_pago cómo eligió
+-- pagar en el checkout. costo_envio también es una foto fija del momento de
+-- confirmar. pedidos.total sigue siendo solo los productos (lo usan las ventas del
+-- comercio y las estadísticas): lo que paga el cliente es total + costo_envio.
+-- Los pedidos de antes del 29/11 no pagaron envío, así que valen 0.
 ALTER TABLE pedidos
   ADD COLUMN distancia_km     DECIMAL(4,1) NOT NULL,
   ADD COLUMN tiempo_estimado  INT NOT NULL COMMENT 'minutos',
-  ADD COLUMN comision         DECIMAL(10,2) NOT NULL;
+  ADD COLUMN comision         DECIMAL(10,2) NOT NULL,
+  ADD COLUMN costo_envio      DECIMAL(10,2) NOT NULL DEFAULT 0,
+  ADD COLUMN metodo_pago      ENUM('mercadopago','tarjeta_credito','efectivo')
+                                NOT NULL DEFAULT 'mercadopago';
 
 -- =====================================================================
 -- 10. ITEMS_PEDIDO
@@ -207,7 +216,7 @@ CREATE TABLE items_pedido (
 CREATE TABLE pagos (
   id                  INT AUTO_INCREMENT PRIMARY KEY,
   pedido_id           INT NOT NULL,
-  metodo              ENUM('tarjeta_credito','tarjeta_debito','mercadopago') NOT NULL,
+  metodo              ENUM('tarjeta_credito','tarjeta_debito','mercadopago','efectivo') NOT NULL,
   estado              ENUM('pendiente','aprobado','rechazado','fallido') NOT NULL DEFAULT 'pendiente',
   monto               DECIMAL(10,2) NOT NULL,
   referencia_externa  VARCHAR(100),
@@ -626,8 +635,8 @@ INSERT INTO pedidos (id, cliente_id, comercio_id, repartidor_id, estado, direcci
 (1, 1, 1, 1, 'en_camino', 'San Martín 1234, Santo Tomé, Santa Fe', 36500.00, '12345678', 1.2, 8, 800.00);
 
 -- Pedido 2: cliente 2 le compra a la librería, recién creado, esperando el pago
-INSERT INTO pedidos (id, cliente_id, comercio_id, repartidor_id, estado, direccion_entrega, total, distancia_km, tiempo_estimado, comision) VALUES
-(2, 2, 2, NULL, 'pago_espera', 'Belgrano 567, Santo Tomé, Santa Fe', 5300.00, 0.8, 6, 700.00);
+INSERT INTO pedidos (id, cliente_id, comercio_id, repartidor_id, estado, direccion_entrega, total, distancia_km, tiempo_estimado, comision, metodo_pago) VALUES
+(2, 2, 2, NULL, 'pago_espera', 'Belgrano 567, Santo Tomé, Santa Fe', 5300.00, 0.8, 6, 700.00, 'tarjeta_credito');
 
 -- Pedido 3: cliente 2 le compra a la librería, ya pagado, en preparación y sin repartidor.
 -- Es el que aparece en GET /api/pedido/listar para probar CU19 y CU20.

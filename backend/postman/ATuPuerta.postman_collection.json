@@ -68,6 +68,10 @@
       "value": ""
     },
     {
+      "key": "pedido_efectivo",
+      "value": ""
+    },
+    {
       "key": "token_vivero",
       "value": ""
     },
@@ -1131,6 +1135,35 @@
           }
         },
         {
+          "name": "Cotizar el envío",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_maria}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/carrito/envio",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Cuánto cuesta el envío de cada pedido del carrito, ANTES de confirmar: un envío por comercio, y total_envio con la suma. Es la misma cuenta que hace confirmar. Opcional: { \"direccion_entrega\": \"...\" }. 400 con el carrito vacío, 404 sin carrito."
+          }
+        },
+        {
           "name": "Confirmar el carrito",
           "request": {
             "method": "POST",
@@ -1156,8 +1189,53 @@
                 }
               }
             },
-            "description": "Opcional: { \"direccion_entrega\": \"...\" } para una entrega puntual a otro domicilio."
+            "description": "Opcional: { \"direccion_entrega\": \"...\" } para una entrega puntual a otro domicilio, y { \"metodo_pago\": \"mercadopago\" | \"tarjeta_credito\" | \"efectivo\" } para elegir cómo se paga. Sin metodo_pago queda en mercadopago. Cada pedido de la respuesta trae costo_envio y total_a_pagar (los productos más el envío)."
           }
+        },
+        {
+          "name": "Confirmar el carrito en efectivo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_maria}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/carrito/confirmar",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"metodo_pago\": \"efectivo\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Con efectivo el pedido no espera ningún pago: sale directo a en_preparacion y se cobra cuando el repartidor confirma la entrega. Guarda el id del primer pedido en {{pedido_efectivo}} para probar que no se paga online (carpeta 06)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Guarda el primer pedido en efectivo para el request \"Pagar un pedido en efectivo\"",
+                  "const datos = pm.response.json().datos;",
+                  "if (pm.response.code === 201 && datos && datos.pedidos && datos.pedidos[0]) {",
+                  "    pm.collectionVariables.set(\"pedido_efectivo\", datos.pedidos[0].pedidoId);",
+                  "}",
+                  "pm.test(\"el pedido sale en preparación\", () => pm.expect(datos.pedidos[0].estado).to.eql(\"en_preparacion\"));"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -1177,8 +1255,34 @@
               }
             ],
             "url": "{{baseUrl}}/pedidos/2/pagar",
-            "description": "El pedido tiene que estar en pago_espera."
+            "description": "El pedido tiene que estar en pago_espera y no ser en efectivo. El monto del pago es total + costo_envio. Con tarjeta_credito, la preferencia de MercadoPago deja afuera débito, prepaga, ticket, cajero y transferencia."
           }
+        },
+        {
+          "name": "Pagar un pedido en efectivo (409)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_maria}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/pedidos/{{pedido_efectivo}}/pagar",
+            "description": "Primero correr \"Confirmar el carrito en efectivo\" (carpeta 05), que guarda el id en {{pedido_efectivo}}. Un pedido en efectivo se paga al recibirlo: 409 \"Este pedido se paga en efectivo cuando te lo entregan\". POST /pagos/simular también da 409."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"un pedido en efectivo no se paga online\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Estado del pago",
@@ -1220,7 +1324,7 @@
                 }
               }
             },
-            "description": "resultado: \"approved\" o \"rejected\". Opcional: monto, para probar un monto que no coincide."
+            "description": "resultado: \"approved\" o \"rejected\". Opcional: monto, para probar un monto que no coincide con total + costo_envio (el pago queda fallido y el pedido se cancela). Con un pedido en efectivo da 409."
           }
         },
         {

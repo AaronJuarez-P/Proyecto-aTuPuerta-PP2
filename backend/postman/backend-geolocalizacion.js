@@ -101,7 +101,11 @@
 //      {
 //        "pedidoId": 4,
 //        "comercioId": "2",
+//        "metodo_pago": "mercadopago",
+//        "estado": "pago_espera",
 //        "total": 2100,
+//        "costo_envio": 612,
+//        "total_a_pagar": 2712,
 //        "distancia_km": 1.4,
 //        "tiempo_estimado": 4,
 //        "comision": 612,
@@ -113,13 +117,35 @@
 //```
 //**Verificación en base:**
 //```sql
-//SELECT id, distancia_km, tiempo_estimado, comision, destino_latitud, destino_longitud
+//SELECT id, distancia_km, tiempo_estimado, comision, costo_envio, destino_latitud, destino_longitud
 //  FROM pedidos WHERE id = 4;
-//-- 1.40 | 4 | 612.00 | -31.6760000 | -60.7735000
+//-- 1.40 | 4 | 612.00 | 612.00 | -31.6760000 | -60.7735000
 //```
 //La cuenta es verificable a mano: `comision = COMISION_BASE + COMISION_POR_KM × distancia_km`
 //= `500 + 80 × 1.4` = **612**. Y `destino_latitud/longitud` son la foto fija del destino:
 //si María después cambia la dirección de su perfil, este pedido sigue apuntando acá.
+//
+//> **El envío que paga el cliente** (`costo_envio`, desde el 29/11) es la misma cuenta
+//> redondeada al peso: se cobra en efectivo y no hay cómo dar centavos. Con 1,73 km la
+//> comisión es 638,40 y el envío 638. `total_a_pagar` = `total` + `costo_envio`.
+//
+//### Caso 1b — Cotizar el envío antes de confirmar
+//**Precondición:** un producto en el carrito de María (Caso 1, Request 1).
+//**Request:** `POST /api/carrito/envio` con body `{}`
+//**Respuesta esperada:** `200 OK`
+//```json
+//{
+//  "datos": {
+//    "envios": [
+//      { "comercio_id": "2", "distancia_km": 1.4, "tiempo_estimado": 4, "costo_envio": 612, "origen_datos": "mock" }
+//    ],
+//    "total_envio": 612
+//  }
+//}
+//```
+//Es la misma cuenta que hace `/carrito/confirmar`: lo que se cotiza es lo que se cobra. Hay un
+//envío por comercio del carrito. Con `{ "direccion_entrega": "" }` da `400`, con el carrito
+//vacío `400` y sin carrito `404`.
 //
 //> `origen_datos` dice de dónde salió el número: `mock` (modo de prueba), `mapbox` (ruta
 //> real) o `estimado` (Mapbox no contestó y se calculó localmente). Nunca es silencioso.

@@ -408,7 +408,8 @@ const ESTADOS_ENTREGA = ['en_camino', 'entregado', 'cancelado'];
 // seguimiento).
 const SELECT_ENTREGA = `
     SELECT pe.id, pe.estado, pe.direccion_entrega, pe.distancia_km, pe.tiempo_estimado,
-           pe.comision, pe.total, pe.motivo_cancelacion, pe.retirado_en, pe.created_at, pe.updated_at,
+           pe.comision, pe.total, pe.costo_envio, (pe.total + pe.costo_envio) AS total_a_pagar,
+           pe.metodo_pago, pe.motivo_cancelacion, pe.retirado_en, pe.created_at, pe.updated_at,
            co.nombre AS comercio, co.direccion AS direccion_comercio,
            uc.nombre AS cliente,
            (SELECT COALESCE(SUM(ip.cantidad), 0)
@@ -425,6 +426,8 @@ const normalizarEntrega = (entrega) => ({
     distancia_km: Number(entrega.distancia_km),
     comision: Number(entrega.comision),
     total: Number(entrega.total),
+    costo_envio: Number(entrega.costo_envio),
+    total_a_pagar: Number(entrega.total_a_pagar),
     cantidad_productos: Number(entrega.cantidad_productos)
 });
 

@@ -60,8 +60,15 @@
 //
 //La respuesta del paso 2 trae los pedidos creados. Anotar el `pedidoId`:
 //```json
-//{ "datos": { "pedidos": [ { "pedidoId": 3, "comercioId": "1", "total": 9000 } ] } }
+//{ "datos": { "pedidos": [ {
+//  "pedidoId": 3, "comercioId": "1", "metodo_pago": "mercadopago", "estado": "pago_espera",
+//  "total": 9000, "costo_envio": 612, "total_a_pagar": 9612
+//} ] } }
 //```
+//
+//`total` son solo los productos y `total_a_pagar` es lo que se le cobra al cliente: los productos
+//más el envío. Todos los montos de esta guía son `total_a_pagar`. Un pedido de antes del 29/11
+//tiene `costo_envio` 0 y se paga por su `total`.
 //
 //> Ojo: el carrito arma **un pedido por comercio**. Si el carrito tiene productos de dos
 //> comercios distintos, salen dos pedidos y cada uno se paga por separado (la tabla
@@ -90,7 +97,7 @@
 //    "pago": {
 //      "pedido_id": 3,
 //      "estado": "pendiente",
-//      "monto": 9000,
+//      "monto": 9612,
 //      "referencia_externa": "MOCK-3-1757447315123"
 //    },
 //    "url_pago": "http://localhost:4000/api/pagos/simular",
@@ -101,7 +108,7 @@
 //**Verificación en base:**
 //```sql
 //SELECT pedido_id, metodo, estado, monto, referencia_externa FROM pagos WHERE pedido_id = 3;
-//-- mercadopago | pendiente | 9000.00 | MOCK-3-...
+//-- mercadopago | pendiente | 9612.00 | MOCK-3-...   (9000 de productos + 612 de envío)
 //SELECT estado FROM pedidos WHERE id = 3;
 //-- pago_espera  (todavía no cambió: el pago recién arranca)
 //```
@@ -207,13 +214,15 @@
 //> varias por el mismo pago. Sin esta guarda, cada reintento devolvería el stock de nuevo.
 //
 //### Caso 10 — Monto manipulado
-//**Precondición:** un pedido nuevo con pago en `pendiente`. Su total es, por ejemplo, 9000.
+//**Precondición:** un pedido nuevo con pago en `pendiente`. Su total a pagar es, por ejemplo, 9612
+//(9000 de productos y 612 de envío).
 //**Request:** `POST /api/pagos/simular` → `{ "pedido_id": 5, "resultado": "approved", "monto": 1 }`
+//(pagar solo los productos, `"monto": 9000`, tampoco alcanza: falta el envío)
 //**Respuesta esperada:** `200 OK` con `"resultado": "monto_invalido"`
 //**Verificación en base:**
 //```sql
 //SELECT estado, motivo_rechazo FROM pagos WHERE pedido_id = 5;
-//-- fallido | El monto pagado (1) no coincide con el total del pedido (9000.00)
+//-- fallido | El monto pagado (1) no coincide con el total del pedido (9612.00)
 //SELECT estado FROM pedidos WHERE id = 5;
 //-- cancelado   <- el pedido NO se libera pagando de menos
 //```
@@ -246,10 +255,13 @@
 //  "datos": {
 //    "pago": {
 //      "pedido_id": 3, "metodo": "mercadopago", "estado": "aprobado",
-//      "monto": "9000.00", "referencia_externa": "MOCK-PAY-...",
+//      "monto": "9612.00", "referencia_externa": "MOCK-PAY-...",
 //      "motivo_rechazo": null, "fecha_pago": "2026-09-09T20:50:29.000Z"
 //    },
-//    "pedido": { "id": 3, "estado": "en_preparacion", "total": 9000 }
+//    "pedido": {
+//      "id": 3, "estado": "en_preparacion", "metodo_pago": "mercadopago",
+//      "total": 9000, "costo_envio": 612, "total_a_pagar": 9612
+//    }
 //  }
 //}
 //```
@@ -294,6 +306,93 @@
 //```
 //Sirve para verificar que el `catch` hace `rollback` y libera la conexión.
 //Volver a prender MySQL antes de seguir.
+//
+//---
+//---
+//
+//# Medios de pago: tarjeta de crédito y efectivo (29/11)
+//
+//El cliente elige cómo pagar en el checkout: `POST /api/carrito/confirmar` acepta
+//`{ "metodo_pago": "mercadopago" | "tarjeta_credito" | "efectivo" }` (sin decirlo, queda en
+//`mercadopago`, como hasta ahora). Vale para todos los pedidos de esa confirmación.
+//
+//## Tarjeta de crédito
+//
+//### Caso 18 — Confirmar con tarjeta de crédito
+//**Precondición:** un producto en el carrito de María.
+//**Request:** `POST /api/carrito/confirmar` → `{ "metodo_pago": "tarjeta_credito" }`
+//**Respuesta esperada:** `201 Created`, con `"metodo_pago": "tarjeta_credito"` y `"estado": "pago_espera"`.
+//Después se paga igual que siempre (Casos 1 y 7): `POST /pedidos/:id/pagar` y `POST /pagos/simular`.
+//**Verificación en base:**
+//```sql
+//SELECT metodo, estado, monto FROM pagos WHERE pedido_id = 6;
+//-- tarjeta_credito | aprobado | 2712.00
+//```
+//
+//> **El número de la tarjeta nunca pasa por este backend.** Con `MP_MODO=sandbox` la preferencia
+//> de Checkout Pro lleva `payment_methods.excluded_payment_types` (débito, prepaga, ticket, cajero
+//> y transferencia) y el cliente carga la tarjeta en la página de MercadoPago. No es un "solo
+//> crédito" estricto: MercadoPago puede seguir ofreciendo el dinero en cuenta.
+//
+//### Caso 19 — Un medio de pago que no existe
+//**Request:** `POST /api/carrito/confirmar` → `{ "metodo_pago": "bitcoin" }`
+//**Respuesta esperada:** `400 Bad Request` → `metodo_pago tiene que ser uno de: mercadopago, tarjeta_credito, efectivo`.
+//No se creó ningún pedido: el carrito sigue como estaba.
+//
+//## Efectivo
+//
+//### Caso 20 — Confirmar en efectivo: el pedido sale directo a preparación
+//**Precondición:** un producto en el carrito de María.
+//**Request:** `POST /api/carrito/confirmar` → `{ "metodo_pago": "efectivo" }`
+//**Respuesta esperada:** `201 Created`, con `"metodo_pago": "efectivo"`, `"estado": "en_preparacion"` y
+//el mensaje `"Pedido confirmado: se paga en efectivo al recibirlo"`.
+//**Verificación en base:**
+//```sql
+//SELECT metodo, estado, monto FROM pagos WHERE pedido_id = 7;
+//-- efectivo | pendiente | 2712.00        <- lo que hay que cobrar al entregar
+//SELECT detalle FROM auditoria_pedidos WHERE pedido_id = 7 ORDER BY id;
+//-- Pedido creado en pago_espera
+//-- pago_espera -> en_preparacion: se paga en efectivo al recibirlo
+//```
+//El comercio y los repartidores reciben el aviso en ese momento ("Se paga en efectivo al recibirlo").
+//
+//### Caso 21 — Un pedido en efectivo no se paga online
+//**Request:** `POST /api/pedidos/7/pagar`
+//**Respuesta esperada:** `409 Conflict` → `"Este pedido se paga en efectivo cuando te lo entregan: no hay nada que pagar online"`
+//**Request:** `POST /api/pagos/simular` → `{ "pedido_id": 7, "resultado": "approved" }` → también `409`.
+//**Verificación en base:** el pago sigue en `pendiente`. Sin esta guarda, simular un pago aprobado
+//"cobraba" el efectivo sin que nadie hubiera entregado nada.
+//
+//### Caso 22 — El cliente no lo cancela solo
+//**Request:** `PATCH /api/pedidos/7/cancelar`
+//**Respuesta esperada:** `409 Conflict` → `"... Los pedidos en efectivo pasan directo a preparación, así que ya no se cancelan desde acá: hacé un reclamo"`
+//
+//### Caso 23 — El repartidor ve cuánto cobrar
+//**Precondición:** token de Lucía, en servicio.
+//**Request:** `GET /api/pedido/listar`
+//**Respuesta esperada:** el pedido 7 viene con `"metodo_pago": "efectivo"` y `"total_a_pagar": 2712`.
+//`PATCH /api/pedido/asignar/7` y `GET /api/repartidor/entregas` traen los mismos campos.
+//
+//### Caso 24 — ENTREGABLE: al entregar, el efectivo se cobra
+//**Precondición:** Lucía tomó el pedido 7 y María ve su código de entrega (`GET /api/pedidos/7`).
+//**Request:** `PATCH /api/pedido/entrega/7` → `{ "codigoPedido": "<el código>" }`
+//**Respuesta esperada:** `200 OK` con `"cobrado_en_efectivo": true`
+//**Verificación en base:**
+//```sql
+//SELECT estado, fecha_pago FROM pagos WHERE pedido_id = 7;
+//-- aprobado | 2026-11-29 ...
+//```
+//Con un pedido pagado online, `cobrado_en_efectivo` es `false` y no cambia nada.
+//
+//### Caso 25 — Un administrador lo cancela antes de entregarse
+//**Precondición:** otro pedido en efectivo (Caso 20), todavía sin entregar. Token de admin.
+//**Request:** `PATCH /api/admin/pedidos/8/cancelar` → `{ "motivo": "Prueba" }`
+//**Respuesta esperada:** `200 OK` con `"reembolso_manual": false`: nadie cobró nada.
+//**Verificación en base:**
+//```sql
+//SELECT estado, motivo_rechazo FROM pagos WHERE pedido_id = 8;
+//-- fallido | El pedido se canceló antes de la entrega: no se cobró
+//```
 //
 //---
 //---

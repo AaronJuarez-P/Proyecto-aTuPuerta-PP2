@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { Minus, Package, Plus, ShoppingCart, Store, TriangleAlert } from 'lucide-react'
+import { cotizarEnvio } from '../../api/carrito'
 import { Cargando, IlustracionVacia, MensajeError, MiniaturaRubro } from '../../components/Comunes/Comunes'
 import { useAvisos } from '../../context/avisos'
 import { useCarrito } from '../../context/carrito'
+import { useCarga } from '../../hooks/useCarga'
 import { formatearPrecio, plural } from '../../utils/formato'
 import { urlImagen } from '../../utils/imagenes'
 import './Carrito.css'
@@ -60,6 +62,29 @@ export default function Carrito() {
 
   const comercios = carrito?.comercios ?? []
   const hayNoDisponibles = comercios.some((grupo) => grupo.items.some((item) => !item.disponible))
+
+  // El envío de cada pedido se cotiza al backend (la misma cuenta que hace confirmar). Solo
+  // depende de qué comercios hay en el carrito, no de cuántas unidades: cambiar una cantidad
+  // no lo vuelve a pedir. Se pide acá y no dentro de GET /carrito/listar, que lo consulta el
+  // contador del header todo el tiempo.
+  const comerciosDelCarrito = comercios.map((grupo) => grupo.comercio_id).join(',')
+  const cotizacion = useCarga(
+    () => (comerciosDelCarrito ? cotizarEnvio() : Promise.resolve(null)),
+    [comerciosDelCarrito]
+  )
+
+  // Mientras recarga o si falla, los datos que quedan son los de otra cotizacion: no se usan
+  const envios = !cotizacion.cargando && !cotizacion.error ? cotizacion.datos : null
+  const textoEnvio = (comercioId) => {
+    const envio = envios?.envios.find((candidato) => candidato.comercio_id === comercioId)
+
+    if (envio) {
+      return formatearPrecio(envio.costo_envio)
+    }
+
+    return cotizacion.cargando ? 'Calculando…' : 'Se calcula al confirmar'
+  }
+  const totalAPagar = envios ? Number((Number(carrito.total_general) + envios.total_envio).toFixed(2)) : null
 
   return (
     <main className="carrito-page">
@@ -169,21 +194,31 @@ export default function Carrito() {
               <h2>Resumen del pedido</h2>
 
               {comercios.map((grupo) => (
-                <div className="resumen-linea" key={grupo.comercio_id}>
-                  <span>{grupo.comercio_nombre}</span>
-                  <span>{formatearPrecio(grupo.subtotal_comercio)}</span>
+                <div key={grupo.comercio_id}>
+                  <div className="resumen-linea">
+                    <span>{grupo.comercio_nombre}</span>
+                    <span>{formatearPrecio(grupo.subtotal_comercio)}</span>
+                  </div>
+                  <div className="resumen-linea resumen-envio">
+                    <span>Envío</span>
+                    <span>{textoEnvio(grupo.comercio_id)}</span>
+                  </div>
                 </div>
               ))}
 
               <div className="resumen-total">
-                <span>Total</span>
-                <strong>{formatearPrecio(carrito.total_general)}</strong>
+                <span>{totalAPagar === null ? 'Total' : 'Total a pagar'}</span>
+                <strong>{formatearPrecio(totalAPagar ?? carrito.total_general)}</strong>
               </div>
+
+              {totalAPagar === null && !cotizacion.cargando && (
+                <p className="resumen-nota">Más el envío, que se calcula al confirmar.</p>
+              )}
 
               {comercios.length > 1 && (
                 <p className="resumen-nota">
                   Tu carrito tiene productos de {comercios.length} comercios: se genera un pedido
-                  por cada uno, y cada uno se paga por separado.
+                  por cada uno, con su envío, y cada uno se paga por separado.
                 </p>
               )}
 

@@ -311,7 +311,7 @@ function Ventas() {
         <Cargando texto="Cargando ventas…" />
       ) : datos?.ventas.length === 0 ? (
         <EstadoVacio icono={ReceiptText} titulo="No hay ventas con estos filtros">
-          Una venta es un pedido pagado: los que esperan el pago todavía no aparecen.
+          Una venta es un pedido pagado o en efectivo: los que esperan un pago online todavía no aparecen.
         </EstadoVacio>
       ) : datos && (
         <div className="tabla-contenedor">

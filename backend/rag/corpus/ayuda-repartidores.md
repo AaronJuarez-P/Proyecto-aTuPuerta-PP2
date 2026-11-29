@@ -18,7 +18,7 @@ Cuando tomás un pedido, el interruptor pasa a "Con un pedido en camino" y no po
 
 ## ¿Cómo tomo un pedido para repartir?
 
-Como repartidor en servicio, en "Mis entregas" aparece la lista "Pedidos disponibles": son pedidos ya pagados que esperan un repartidor. Cada uno muestra el comercio y su dirección, el recorrido en kilómetros y minutos, cuánto ganás y si está "Listo para retirar" o "El comercio lo está preparando". La dirección de entrega la ves recién al tomarlo.
+Como repartidor en servicio, en "Mis entregas" aparece la lista "Pedidos disponibles": son pedidos ya pagados, o pedidos en efectivo, que esperan un repartidor. Cada uno muestra el comercio y su dirección, el recorrido en kilómetros y minutos, cuánto ganás y si está "Listo para retirar" o "El comercio lo está preparando". Si el pedido se paga en efectivo, también ves "Cobrás en efectivo" con el monto que le tenés que cobrar al cliente. La dirección de entrega la ves recién al tomarlo.
 
 Tocá "Tomar pedido →" en el que quieras. Si otro repartidor lo tomó un instante antes, la app te avisa que ya no está disponible y elegís otro. Con el pedido en curso, tocá "📍 Compartir mi ubicación" para ver la ruta y para que el cliente te siga en el mapa.
 
@@ -30,13 +30,13 @@ A partir de ahí, la ruta va directo a la dirección del cliente. Si marcaste la
 
 ## ¿Cómo confirmo la entrega de un pedido?
 
-Como repartidor, cuando llegás a la dirección del cliente pedile su código de entrega: es un número de 8 dígitos que le llegó por notificación y que ve en el detalle de su pedido. Escribilo en el campo "Código de entrega" y tocá "Confirmar entrega ✓".
+Como repartidor, cuando llegás a la dirección del cliente pedile su código de entrega: es un número de 8 dígitos que le llegó por notificación y que ve en el detalle de su pedido. Escribilo en el campo "Código de entrega" y tocá "Confirmar entrega ✓". Si el pedido es en efectivo, cobrale al cliente el monto que dice "Cobrás en efectivo" antes de pedirle el código (la app te lo recuerda arriba del campo): al confirmar la entrega, el aviso te dice cuánto cobraste.
 
 Si el código es correcto, el pedido pasa a "Entregado", se suma tu comisión y volvés a quedar en servicio para tomar otro. Si no coincide, la app avisa que el código no es correcto y la entrega no se confirma.
 
 ## ¿Cuánto gano por cada entrega?
 
-Como repartidor, por cada entrega cobrás una comisión que la app calcula cuando el cliente confirma el pedido, según la distancia del comercio a la dirección del cliente. Con la configuración actual son $500 fijos más $80 por kilómetro: por ejemplo, un recorrido de 3 km paga $740.
+Como repartidor, por cada entrega cobrás una comisión que la app calcula cuando el cliente confirma el pedido, según la distancia del comercio a la dirección del cliente. Con la configuración actual son $500 fijos más $80 por kilómetro: por ejemplo, un recorrido de 3 km paga $740. Esa comisión es lo que el cliente paga de envío, redondeado al peso.
 
 Antes de tomar un pedido ves cuánta plata ganás con él ("💰 Ganás"), así que podés elegir. Lo que llevás ganado aparece en tu panel, en "Ganado en comisiones".
 

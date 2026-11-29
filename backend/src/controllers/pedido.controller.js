@@ -4,6 +4,8 @@ const {
     asignarPedidoARepartidor,
     confirmarEntregaPedido,
     registrarRetiroPedido,
+    bloquearPagoDelPedido,
+    registrarCobroEfectivo,
     ESTADOS_PARA_REPARTIR
 } = require('../services/pedido.service');
 const { bloquearRepartidor, actualizarDisponibilidad } = require('../services/repartidor.service');
@@ -72,6 +74,9 @@ const buscarDetallePedido = async (conexion, pedidoId) => {
                 pe.distancia_km,
                 pe.tiempo_estimado,
                 pe.comision,
+                pe.costo_envio,
+                (pe.total + pe.costo_envio) AS total_a_pagar,
+                pe.metodo_pago,
                 co.nombre AS comercio,
                 co.direccion AS direccion_comercio,
                 cl.usuario_id AS usuario_cliente
@@ -82,7 +87,10 @@ const buscarDetallePedido = async (conexion, pedidoId) => {
         [pedidoId]
     );
 
-    return pedidos[0];
+    // costo_envio y total_a_pagar (lo que se le cobra al cliente) salen como numeros,
+    // porque mysql2 devuelve los DECIMAL como string
+    const pedido = pedidos[0];
+    return pedido && { ...pedido, costo_envio: Number(pedido.costo_envio), total_a_pagar: Number(pedido.total_a_pagar) };
 };
 
 // Los UPDATE condicionales de pedido.service.js solo dicen si pudieron o no. Cuando no
@@ -209,6 +217,9 @@ const listarPedidos = async (req, res) => {
                     pe.distancia_km,
                     pe.tiempo_estimado,
                     pe.comision,
+                    pe.costo_envio,
+                    (pe.total + pe.costo_envio) AS total_a_pagar,
+                    pe.metodo_pago,
                     co.nombre AS comercio,
                     co.direccion AS direccion_comercio,
                     COUNT(ipe.id) AS cantidad_items
@@ -220,7 +231,7 @@ const listarPedidos = async (req, res) => {
              WHERE pe.repartidor_id IS NULL
                AND pe.estado IN (?)
              GROUP BY pe.id, pe.estado, pe.distancia_km, pe.tiempo_estimado,
-                      pe.comision, co.nombre, co.direccion
+                      pe.comision, pe.costo_envio, pe.total, pe.metodo_pago, co.nombre, co.direccion
              ORDER BY pe.id ASC
              LIMIT ? OFFSET ?`,
             [ESTADOS_PARA_REPARTIR, limite, offset]
@@ -232,7 +243,11 @@ const listarPedidos = async (req, res) => {
             codigo: 200,
             estado: "exito",
             datos: {
-                pedidos,
+                pedidos: pedidos.map((pedido) => ({
+                    ...pedido,
+                    costo_envio: Number(pedido.costo_envio),
+                    total_a_pagar: Number(pedido.total_a_pagar)
+                })),
                 paginacion: { pagina, limite, total: total[0].cantidad }
             }
         });
@@ -401,6 +416,10 @@ const entregaPedido = async (req, res) => {
         // para respetar el orden repartidores -> pedidos (ver repartidor.service.js)
         await bloquearRepartidor(connection, req.repartidorId);
 
+        // El pago del pedido va despues del repartidor y antes que el pedido (el orden de
+        // locks del proyecto): si el pedido es en efectivo, aca se cobra.
+        await bloquearPagoDelPedido(connection, pedidoId);
+
         const entregado = await confirmarEntregaPedido(connection, {
             pedidoId,
             repartidorId: req.repartidorId,
@@ -421,6 +440,10 @@ const entregaPedido = async (req, res) => {
 
         // Con el pedido entregado, el repartidor puede volver a tomar otro
         await actualizarDisponibilidad(connection, { repartidorId: req.repartidorId, disponible: true });
+
+        // En efectivo, el codigo de entrega prueba que el cliente le pago al repartidor: el
+        // pago pendiente pasa a aprobado. Con un pedido pagado online no cambia nada.
+        const cobradoEnEfectivo = await registrarCobroEfectivo(connection, pedidoId);
 
         // La posicion final cierra el rastro del pedido en el punto donde se entrego.
         // Va en la MISMA transaccion que la entrega, y es seguro: es una operacion de
@@ -464,6 +487,7 @@ const entregaPedido = async (req, res) => {
                 mensaje: "Pedido entregado correctamente",
                 pedido: { id: pedidoId, estado: "entregado" },
                 disponible: true,
+                cobrado_en_efectivo: cobradoEnEfectivo,
                 ubicacion_registrada: Boolean(punto)
             }
         });

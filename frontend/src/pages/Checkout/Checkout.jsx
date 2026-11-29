@@ -1,26 +1,85 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { Check, CreditCard, Lock, MapPin, ShoppingCart, Store } from 'lucide-react'
+import { Banknote, Check, CreditCard, Lock, MapPin, ShoppingCart, Store, Wallet } from 'lucide-react'
+import { cotizarEnvio } from '../../api/carrito'
 import { Cargando, IlustracionVacia, MensajeError } from '../../components/Comunes/Comunes'
 import { useCarrito } from '../../context/carrito'
+import { useCarga } from '../../hooks/useCarga'
 import { formatearDistancia, formatearMinutos, formatearPrecio, plural } from '../../utils/formato'
 import './Checkout.css'
 
-// Confirmar el carrito (CU06). El backend crea un pedido por comercio, en pago_espera:
-// el pago (CU07) se hace después, desde el detalle de cada pedido.
+// Cómo puede pagar el cliente (pedidos.metodo_pago en el backend). La tarjeta y MercadoPago
+// se pagan online, desde el detalle del pedido; el efectivo se paga al recibirlo, y por eso
+// el pedido sale directo a preparación.
+const OPCIONES_PAGO = [
+  {
+    valor: 'tarjeta_credito',
+    icono: CreditCard,
+    titulo: 'Tarjeta de crédito',
+    detalle: 'Online, con MercadoPago. Los datos de tu tarjeta los carga MercadoPago, no ATuPuerta.',
+  },
+  {
+    valor: 'mercadopago',
+    icono: Wallet,
+    titulo: 'MercadoPago',
+    detalle: 'Dinero en cuenta, débito o crédito.',
+  },
+  {
+    valor: 'efectivo',
+    icono: Banknote,
+    titulo: 'Efectivo al recibir',
+    detalle: 'Le pagás al repartidor cuando te lo entrega. El comercio lo empieza a preparar apenas confirmás.',
+  },
+]
+
+// Confirmar el carrito (CU06). El backend crea un pedido por comercio. Con tarjeta o
+// MercadoPago quedan en pago_espera y el pago (CU07) se hace después, desde el detalle de
+// cada pedido; con efectivo salen directo a preparación.
 export default function Checkout() {
   const { carrito, error, recargar, confirmar } = useCarrito()
 
   // null = la dirección del perfil. Si el cliente la cambia, vale solo para esta compra
   // (el backend la geocodifica pero no pisa la del perfil).
   const [direccion, setDireccion] = useState(null)
+  const [metodoPago, setMetodoPago] = useState('tarjeta_credito')
+  // La dirección con la que se cotizó el envío (undefined = la del perfil). Cambia al salir
+  // del campo y no en cada tecla: cada cotización es una cuenta en el backend.
+  const [direccionCotizada, setDireccionCotizada] = useState(undefined)
   const [confirmando, setConfirmando] = useState(false)
   const [errorConfirmar, setErrorConfirmar] = useState(null)
   const [pedidosCreados, setPedidosCreados] = useState(null)
 
+  const comercios = carrito?.comercios ?? []
   const direccionPerfil = carrito?.direccion_entrega_default ?? ''
   const direccionElegida = direccion ?? direccionPerfil
   const esOtraDireccion = direccionElegida.trim() !== direccionPerfil.trim()
+  const direccionParaCotizar = esOtraDireccion && direccionElegida.trim() ? direccionElegida.trim() : undefined
+
+  // El envío de cada pedido lo cotiza el backend con la misma cuenta que hace confirmar: lo
+  // que se ve acá es lo que se cobra
+  const comerciosDelCarrito = comercios.map((grupo) => grupo.comercio_id).join(',')
+  const cotizacion = useCarga(
+    () => (comerciosDelCarrito ? cotizarEnvio(direccionCotizada) : Promise.resolve(null)),
+    [comerciosDelCarrito, direccionCotizada]
+  )
+
+  // Mientras recarga, si falla o si la dirección escrita todavía no se cotizó, los datos que
+  // quedan son de otra cuenta: no se usan
+  const envios = !cotizacion.cargando && !cotizacion.error && direccionCotizada === direccionParaCotizar
+    ? cotizacion.datos
+    : null
+  const envioDe = (comercioId) => envios?.envios.find((candidato) => candidato.comercio_id === comercioId)
+  const textoSinEnvio = cotizacion.cargando ? 'Calculando…' : 'Se calcula al confirmar'
+  const totalAPagar = envios ? Number((Number(carrito.total_general) + envios.total_envio).toFixed(2)) : null
+
+  function cotizarConLaDireccionEscrita() {
+    setDireccionCotizada(direccionParaCotizar)
+  }
+
+  function usarLaDireccionDelPerfil() {
+    setDireccion(null)
+    setDireccionCotizada(undefined)
+  }
 
   async function confirmarPedido(evento) {
     evento.preventDefault()
@@ -34,7 +93,10 @@ export default function Checkout() {
     setConfirmando(true)
 
     try {
-      const { pedidos } = await confirmar(esOtraDireccion ? direccionElegida.trim() : undefined)
+      const { pedidos } = await confirmar({
+        direccionEntrega: esOtraDireccion ? direccionElegida.trim() : undefined,
+        metodoPago,
+      })
       setPedidosCreados(pedidos)
       window.scrollTo(0, 0)
     } catch (errorConfirmacion) {
@@ -46,6 +108,8 @@ export default function Checkout() {
 
   if (pedidosCreados) {
     const varios = pedidosCreados.length > 1
+    // Todos los pedidos de una confirmación se pagan igual
+    const enEfectivo = pedidosCreados[0].metodo_pago === 'efectivo'
 
     return (
       <main className="checkout-page">
@@ -53,16 +117,26 @@ export default function Checkout() {
           <div className="success-icon"><Check size={40} /></div>
 
           <p className="eyebrow">{varios ? 'PEDIDOS CONFIRMADOS' : 'PEDIDO CONFIRMADO'}</p>
-          <h1>{varios ? `¡Listo! Armamos ${pedidosCreados.length} pedidos.` : '¡Listo! Tu pedido está hecho.'}</h1>
+          <h1>
+            {enEfectivo
+              ? varios ? `¡Listo! Ya están preparando tus ${pedidosCreados.length} pedidos.` : '¡Listo! Ya lo están preparando.'
+              : varios ? `¡Listo! Armamos ${pedidosCreados.length} pedidos.` : '¡Listo! Tu pedido está hecho.'}
+          </h1>
 
-          <p>
-            Falta el pago: {varios ? 'pagá cada pedido' : 'pagalo'} para que el comercio lo empiece a
-            preparar. {varios && 'Son uno por comercio, porque cada uno prepara y despacha lo suyo.'}
-          </p>
+          {enEfectivo ? (
+            <p>
+              Pagás en efectivo cuando te lo entreguen.{varios && ' Cada repartidor cobra el suyo.'}
+            </p>
+          ) : (
+            <p>
+              Falta el pago: {varios ? 'pagá cada pedido' : 'pagalo'} para que el comercio lo empiece a
+              preparar. {varios && 'Son uno por comercio, porque cada uno prepara y despacha lo suyo.'}
+            </p>
+          )}
 
           <div className="success-status">
             <small>ESTADO ACTUAL</small>
-            <span>Esperando pago</span>
+            <span>{enEfectivo ? 'En preparación' : 'Esperando pago'}</span>
           </div>
 
           <ul className="pedidos-creados">
@@ -74,9 +148,9 @@ export default function Checkout() {
                     Llega en unos {formatearMinutos(pedido.tiempo_estimado)} · {formatearDistancia(pedido.distancia_km)}
                   </small>
                 </div>
-                <span>{formatearPrecio(pedido.total)}</span>
+                <span>{enEfectivo ? `Pagás ${formatearPrecio(pedido.total_a_pagar)}` : formatearPrecio(pedido.total_a_pagar)}</span>
                 <Link className="boton boton-primario boton-chico" to={`/pedidos/${pedido.pedidoId}`}>
-                  Pagar
+                  {enEfectivo ? 'Ver pedido' : 'Pagar'}
                 </Link>
               </li>
             ))}
@@ -101,8 +175,6 @@ export default function Checkout() {
     )
   }
 
-  const comercios = carrito.comercios ?? []
-
   if (comercios.length === 0) {
     return (
       <main className="checkout-page">
@@ -119,6 +191,7 @@ export default function Checkout() {
 
   const hayNoDisponibles = comercios.some((grupo) => grupo.items.some((item) => !item.disponible))
   const erroresDeItems = errorConfirmar?.datos?.errores ?? []
+  const enEfectivo = metodoPago === 'efectivo'
 
   return (
     <main className="checkout-page">
@@ -129,7 +202,7 @@ export default function Checkout() {
           </Link>
           <p className="eyebrow">CHECKOUT</p>
           <h1>Finalizá tu pedido</h1>
-          <p>Revisá la dirección de entrega y confirmá. El pago viene después.</p>
+          <p>Revisá la dirección, elegí cómo pagar y confirmá.</p>
         </div>
 
         <div className="checkout-layout">
@@ -153,6 +226,7 @@ export default function Checkout() {
                       type="text"
                       value={direccionElegida}
                       onChange={(evento) => setDireccion(evento.target.value)}
+                      onBlur={cotizarConLaDireccionEscrita}
                       placeholder="Calle, número y ciudad"
                       autoComplete="street-address"
                       maxLength={200}
@@ -162,7 +236,7 @@ export default function Checkout() {
                     {esOtraDireccion ? (
                       <>
                         Es una entrega en otra dirección: vale solo para esta compra.{' '}
-                        <button type="button" className="enlace-boton" onClick={() => setDireccion(null)}>
+                        <button type="button" className="enlace-boton" onClick={usarLaDireccionDelPerfil}>
                           Usar la de mi perfil
                         </button>
                       </>
@@ -179,21 +253,34 @@ export default function Checkout() {
                 <span className="card-number">02</span>
                 <div>
                   <h2>Pago</h2>
-                  <p>Cómo se paga tu pedido.</p>
+                  <p>¿Cómo querés pagar?</p>
                 </div>
               </div>
 
-              <div className="payment-option pago-informativo">
-                <span className="payment-icon"><CreditCard size={20} /></span>
-                <span className="payment-content">
-                  <strong>MercadoPago</strong>
-                  <small>
-                    Al confirmar, {comercios.length > 1 ? 'cada pedido queda' : 'el pedido queda'} esperando
-                    el pago. Lo pagás desde el detalle del pedido y el comercio lo empieza a preparar
-                    apenas se acredita.
-                  </small>
-                </span>
+              <div className="payment-options">
+                {OPCIONES_PAGO.map((opcion) => (
+                  <label className="payment-option" key={opcion.valor}>
+                    <input
+                      type="radio"
+                      name="metodoPago"
+                      value={opcion.valor}
+                      checked={metodoPago === opcion.valor}
+                      onChange={() => setMetodoPago(opcion.valor)}
+                    />
+                    <span className="payment-icon"><opcion.icono size={20} /></span>
+                    <span className="payment-content">
+                      <strong>{opcion.titulo}</strong>
+                      <small>{opcion.detalle}</small>
+                    </span>
+                  </label>
+                ))}
               </div>
+
+              <small className="input-help">
+                {enEfectivo
+                  ? `Al confirmar, ${comercios.length > 1 ? 'los pedidos pasan' : 'el pedido pasa'} directo a preparación. Pagás cuando te ${comercios.length > 1 ? 'los entregan' : 'lo entregan'}.`
+                  : `Al confirmar, ${comercios.length > 1 ? 'cada pedido queda' : 'el pedido queda'} esperando el pago. Lo pagás desde el detalle del pedido y el comercio lo empieza a preparar apenas se acredita.`}
+              </small>
             </section>
 
             {errorConfirmar && (
@@ -231,27 +318,54 @@ export default function Checkout() {
               <h2>Resumen</h2>
             </div>
 
-            {comercios.map((grupo) => (
-              <div className="summary-products" key={grupo.comercio_id}>
-                <p className="summary-comercio"><Store size={16} /> {grupo.comercio_nombre}</p>
+            {comercios.map((grupo) => {
+              const envio = envioDe(grupo.comercio_id)
 
-                {grupo.items.map((item) => (
-                  <div className="summary-product" key={item.producto_id}>
-                    <div className="summary-product-info">
-                      <strong>{item.nombre}</strong>
-                      <small>
-                        {item.cantidad} × {formatearPrecio(item.precio_unitario)}
-                      </small>
+              return (
+                <div className="summary-products" key={grupo.comercio_id}>
+                  <p className="summary-comercio"><Store size={16} /> {grupo.comercio_nombre}</p>
+
+                  {grupo.items.map((item) => (
+                    <div className="summary-product" key={item.producto_id}>
+                      <div className="summary-product-info">
+                        <strong>{item.nombre}</strong>
+                        <small>
+                          {item.cantidad} × {formatearPrecio(item.precio_unitario)}
+                        </small>
+                      </div>
+                      <strong>{formatearPrecio(item.subtotal)}</strong>
                     </div>
-                    <strong>{formatearPrecio(item.subtotal)}</strong>
+                  ))}
+
+                  <div className="summary-product summary-envio">
+                    <div className="summary-product-info">
+                      <strong>Envío</strong>
+                      {envio && (
+                        <small>
+                          {formatearDistancia(envio.distancia_km)} · {formatearMinutos(envio.tiempo_estimado)}
+                        </small>
+                      )}
+                    </div>
+                    <strong>{envio ? formatearPrecio(envio.costo_envio) : textoSinEnvio}</strong>
                   </div>
-                ))}
+                </div>
+              )
+            })}
+
+            <div className="summary-lineas">
+              <div>
+                <span>Productos</span>
+                <span>{formatearPrecio(carrito.total_general)}</span>
               </div>
-            ))}
+              <div>
+                <span>Envío{comercios.length > 1 ? ` (${comercios.length} pedidos)` : ''}</span>
+                <span>{envios ? formatearPrecio(envios.total_envio) : textoSinEnvio}</span>
+              </div>
+            </div>
 
             <div className="summary-total">
-              <span>Total</span>
-              <strong>{formatearPrecio(carrito.total_general)}</strong>
+              <span>{totalAPagar === null ? 'Total' : 'Total a pagar'}</span>
+              <strong>{formatearPrecio(totalAPagar ?? carrito.total_general)}</strong>
             </div>
 
             <div className="summary-note">

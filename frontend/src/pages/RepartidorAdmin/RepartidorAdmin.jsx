@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
-import { Bike, Check, LocateFixed, MapPin, Motorbike, Package, Play, Route, Store, Wallet } from 'lucide-react'
+import { Banknote, Bike, Check, LocateFixed, MapPin, Motorbike, Package, Play, Route, Store, Wallet } from 'lucide-react'
 import {
   cambiarDisponibilidad,
   confirmarEntrega,
@@ -156,7 +156,7 @@ export default function RepartidorAdmin() {
               </button>
             }
           >
-            Cuando estés en servicio vas a ver los pedidos pagados que esperan un repartidor.
+            Cuando estés en servicio vas a ver los pedidos pagados o en efectivo que esperan un repartidor.
           </EstadoVacio>
         )}
 
@@ -210,7 +210,7 @@ function PedidosDisponibles({ alTomar }) {
         <Cargando texto="Buscando pedidos…" />
       ) : pedidos.length === 0 ? (
         <EstadoVacio icono={Bike} titulo="No hay pedidos para repartir">
-          Cuando un cliente pague un pedido, aparece acá. La lista se actualiza sola.
+          Cuando un cliente pague un pedido (o lo pida en efectivo), aparece acá. La lista se actualiza sola.
         </EstadoVacio>
       ) : (
         <div className="repartidor-list">
@@ -246,6 +246,12 @@ function PedidosDisponibles({ alTomar }) {
                   <span><Wallet size={14} /> Ganás</span>
                   <strong>{formatearPrecio(pedido.comision)}</strong>
                 </div>
+                {pedido.metodo_pago === 'efectivo' && (
+                  <div>
+                    <span><Banknote size={14} /> Cobrás en efectivo</span>
+                    <strong>{formatearPrecio(pedido.total_a_pagar)}</strong>
+                  </div>
+                )}
               </div>
 
               <div className="repartidor-actions">
@@ -421,7 +427,10 @@ function PedidoEnCurso({ pedido, alTerminar }) {
 
     try {
       await confirmarEntrega(pedido.id, { codigo, ...(ultimaPosicion.current ?? {}) })
-      avisar(`¡Entregado! Sumaste ${formatearPrecio(pedido.comision)}.`)
+      // Con efectivo el repartidor se llevo la plata del cliente: queda dicho cuanto cobro
+      avisar(pedido.metodo_pago === 'efectivo'
+        ? `¡Entregado! Cobraste ${formatearPrecio(pedido.total_a_pagar)} en efectivo y sumaste ${formatearPrecio(pedido.comision)}.`
+        : `¡Entregado! Sumaste ${formatearPrecio(pedido.comision)}.`)
       alTerminar()
     } catch (error) {
       setErrorEntrega(error.message)
@@ -466,6 +475,12 @@ function PedidoEnCurso({ pedido, alTerminar }) {
             <span><Wallet size={14} /> Ganás</span>
             <strong>{formatearPrecio(pedido.comision)}</strong>
           </div>
+          {pedido.metodo_pago === 'efectivo' && (
+            <div>
+              <span><Banknote size={14} /> Cobrás en efectivo</span>
+              <strong>{formatearPrecio(pedido.total_a_pagar)}</strong>
+            </div>
+          )}
           <div>
             <span><Package size={14} /> Llevás</span>
             <strong>{pedido.items.map((item) => `${item.cantidad}× ${item.nombre}`).join(', ')}</strong>
@@ -499,6 +514,12 @@ function PedidoEnCurso({ pedido, alTerminar }) {
 
             {ultimoEnvio && <p className="texto-apagado">Última ubicación enviada a las {formatearHora(ultimoEnvio)}</p>}
             {errorUbicacion && <p className="aviso-form aviso-form-error">{errorUbicacion}</p>}
+
+            {pedido.metodo_pago === 'efectivo' && (
+              <p className="aviso-form aviso-form-info">
+                Cobrale {formatearPrecio(pedido.total_a_pagar)} en efectivo antes de pedirle el código.
+              </p>
+            )}
 
             <form className="formulario-entrega" onSubmit={entregar}>
               <label htmlFor="codigo-entrega">Código de entrega</label>

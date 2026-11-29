@@ -76,7 +76,7 @@ backend/
 │   ├── services/
 │   │   ├── auditoria.service.js
 │   │   ├── imagen.service.js       <- logo y fotos: tipo real, nombre al azar, dónde se guardan y se borran
-│   │   ├── pedido.service.js       <- máquina de estados, stock, cancelación, asignación, entrega y comisión
+│   │   ├── pedido.service.js       <- máquina de estados, stock, cancelación, asignación, entrega, comisión, costo de envío y cobro en efectivo
 │   │   ├── pago.service.js         <- adaptador de MercadoPago
 │   │   ├── maps.service.js         <- adaptador de Mapbox (Directions + Geocoding)
 │   │   ├── email.service.js        <- adaptador del correo (Nodemailer): EMAIL_MODO off, mock, consola o smtp
@@ -241,7 +241,7 @@ para poder recibir el webhook.
 | `MAPS_VELOCIDAD_KMH` | Velocidad promedio del repartidor, para estimar el tiempo de viaje sin Mapbox |
 | `MAPS_FACTOR_RUTA` | Factor calle / línea recta que se le aplica al Haversine |
 | `MAPS_DISTANCIA_FALLBACK_KM` | Distancia que se usa cuando no hay ni coordenadas para estimar |
-| `COMISION_BASE` / `COMISION_POR_KM` | `comision = COMISION_BASE + COMISION_POR_KM × distancia_km` |
+| `COMISION_BASE` / `COMISION_POR_KM` | `comision = COMISION_BASE + COMISION_POR_KM × distancia_km`. El envío que paga el cliente es esa misma cuenta redondeada al peso |
 
 Igual que con los pagos, para la defensa alcanza con `MAPS_MODO=mock`: no hace falta
 access token ni cargar una tarjeta. El modo mock es determinístico, así que la misma
@@ -752,11 +752,34 @@ Los casos de prueba de cada endpoint están en `postman/backend-imagenes.js`.
 | `GET` | `/api/carrito/listar` | El carrito agrupado por comercio, con `subtotal_comercio`, `total_general` y `direccion_entrega_default` |
 | `PATCH` | `/api/carrito/:id_producto` | Cambia la cantidad de un producto que ya está en el carrito. Body: `{ cantidad }`, la nueva y mayor a 0 |
 | `DELETE` | `/api/carrito/:id_producto` | Saca el producto del carrito |
-| `POST` | `/api/carrito/confirmar` | Crea un pedido por comercio, descuenta el stock y vacía el carrito. Body opcional: `{ direccion_entrega }` |
+| `POST` | `/api/carrito/envio` | Cuánto cuesta el envío de cada pedido del carrito, antes de confirmar. Body opcional: `{ direccion_entrega }` |
+| `POST` | `/api/carrito/confirmar` | Crea un pedido por comercio, descuenta el stock y vacía el carrito. Body opcional: `{ direccion_entrega, metodo_pago }` |
 
 - **Un pedido por comercio.** Cada comercio prepara y despacha lo suyo, así que el carrito se
   parte al confirmar: la respuesta trae `pedidos`, uno por comercio, con su distancia y su
   tiempo estimado. Cada pedido nace en `pago_espera` y se paga por separado.
+- **El envío lo paga el cliente** (29/11). `pedidos.costo_envio` es lo que cuesta el viaje del
+  comercio a la dirección: `COMISION_BASE + COMISION_POR_KM × distancia_km`, redondeado al peso
+  (con efectivo se cobra en mano y no hay cómo dar $0,40 de vuelto). Es lo que gana el
+  repartidor (`comision`, que conserva los centavos), y `calcularCostoEnvio` vive aparte en
+  `services/pedido.service.js` por si algún día dejan de coincidir. Hay **un envío por comercio**,
+  porque cada pedido lo lleva un repartidor. Se guarda como una foto fija al confirmar, igual
+  que la comisión.
+- **`pedidos.total` sigue siendo solo los productos.** Lo usan las ventas del comercio y las
+  estadísticas, y el envío no es plata del comercio. Lo que paga el cliente es
+  `total + costo_envio`, y las respuestas de pedidos lo traen ya sumado como `total_a_pagar`
+  (la suma la hace la base, donde dos `DECIMAL` suman exacto). Los pedidos de antes del 29/11
+  tienen `costo_envio = 0`.
+- **`POST /carrito/envio` hace la misma cuenta que confirmar** (la fase 1,
+  `calcularEnviosDelCarrito`): lo que se ve en el carrito y en el checkout es lo que se cobra.
+  Responde `{ envios: [{ comercio_id, distancia_km, tiempo_estimado, costo_envio, origen_datos }],
+  total_envio }`. Va aparte de `listar` porque el contador del header lo llama todo el tiempo y,
+  con Mapbox real, cada vez serían llamadas de más. `404` sin carrito; `400` con el carrito
+  vacío o una dirección inválida.
+- **`metodo_pago` en confirmar** es cómo eligió pagar el cliente en el checkout: `mercadopago`
+  (por defecto, como antes), `tarjeta_credito` o `efectivo`. Cualquier otro valor da `400` y no
+  se crea nada. Vale para todos los pedidos de la confirmación. Cada pedido de la respuesta trae
+  `metodo_pago`, `estado`, `total`, `costo_envio` y `total_a_pagar`.
 - **`direccion_entrega` en confirmar** es para una entrega suelta en otra dirección: se
   geocodifica pero no pisa la del perfil. Sin ella se usa la del perfil del cliente.
 - **El stock se valida al agregar, al cambiar la cantidad y al confirmar**, siempre con el
@@ -771,15 +794,43 @@ Los casos de prueba de cada endpoint están en `postman/backend-imagenes.js`.
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| `POST` | `/api/pedidos/:id/pagar` | Registra el intento de pago y devuelve la URL de MercadoPago |
+| `POST` | `/api/pedidos/:id/pagar` | Registra el intento de pago y devuelve la URL de MercadoPago. Un pedido en efectivo no se paga online: `409` |
 | `GET` | `/api/pedidos/:id/pago` | Estado del pago del pedido propio |
 | `POST` | `/api/pagos/webhook` | Notificación de MercadoPago. **Público** |
 | `GET` | `/api/pagos/retorno` | Vuelta del navegador después de pagar (`back_urls`). Con `FRONT_URL` redirige a `FRONT_URL/pedidos/:id?pago=<status>` |
-| `POST` | `/api/pagos/simular` | Fuerza un resultado. Solo con `MP_MODO=mock` |
+| `POST` | `/api/pagos/simular` | Fuerza un resultado. Solo con `MP_MODO=mock`. Tampoco aplica a un pedido en efectivo: `409` |
 
-Flujo: `confirmarCarrito` deja el pedido en `pago_espera` → `POST /pedidos/:id/pagar`
+Flujo con tarjeta o MercadoPago: `confirmarCarrito` deja el pedido en `pago_espera` → `POST /pedidos/:id/pagar`
 crea la preferencia y la fila en `pagos` → el cliente paga en MercadoPago →
 la notificación llega al webhook → el pedido avanza o se cancela.
+
+**Tres medios de pago** (`pedidos.metodo_pago`, que el cliente elige en el checkout):
+
+- **`mercadopago` y `tarjeta_credito`** se pagan online, con el flujo de arriba, y `pagos.metodo`
+  guarda el que se eligió. La tarjeta usa la misma preferencia de Checkout Pro con
+  `payment_methods.excluded_payment_types` (débito, prepaga, ticket, cajero y transferencia). Ojo,
+  no es un "solo crédito" estricto: MercadoPago puede seguir ofreciendo el dinero en cuenta a quien
+  tenga la sesión iniciada, y un "solo crédito" de verdad pediría Checkout API, o sea un formulario
+  de tarjeta propio. **El número de la tarjeta nunca pasa por este backend**: lo carga el cliente en
+  la página de MercadoPago. El envío viaja en la preferencia como un ítem más ("Envío", una
+  unidad), porque MercadoPago cobra la suma de los ítems; con envío 0 no se agrega.
+- **`efectivo`** no espera ningún pago online. Al confirmar el carrito, el pedido nace en
+  `pago_espera` y en la misma transacción pasa a `en_preparacion` (en la auditoría queda
+  `"pago_espera -> en_preparacion: se paga en efectivo al recibirlo"`), con una fila en `pagos`
+  (`efectivo`, `pendiente`, monto = el total a pagar). El comercio y los repartidores se enteran en
+  ese momento, como cuando se aprueba un pago.
+  - **Al entregar**, el código que el cliente le dicta al repartidor prueba que se encontraron: el
+    pago pasa a `aprobado` con su `fecha_pago`, y la respuesta de `PATCH /pedido/entrega/:id` trae
+    `cobrado_en_efectivo: true`.
+  - **Si un administrador lo cancela antes de entregarse**, nadie cobró nada: el pago pasa a
+    `fallido` ("no se cobró") y `reembolso_manual` es `false`, porque no hay devolución que hacer.
+  - **No se paga ni se simula online** (`409`). Sin esa guarda, simular un pago aprobado "cobraba"
+    el efectivo sin que el repartidor hubiera entregado nada.
+  - **El cliente no lo cancela solo**: esa vía es solo para `pago_espera`, y un pedido en efectivo
+    nunca está ahí. Después, la vía es un reclamo, igual que con un pedido pagado.
+  - **Orden de locks**: quien toca el pago de un pedido que ya existe lo bloquea antes que al
+    pedido (`bloquearPagoDelPedido`), después del repartidor. Lo hacen la entrega y la
+    cancelación del administrador.
 
 - **El webhook es la fuente de verdad**, no la respuesta de `/pagar`: cuando se crea la
   preferencia el pago todavía no existe.
@@ -788,8 +839,8 @@ la notificación llega al webhook → el pedido avanza o se cancela.
   `WebhookSignatureValidator` del SDK. Sin eso, cualquiera que supiera un `pedido_id`
   podría mandar una aprobación falsa.
 - **Nunca se le cree al cuerpo de la notificación**: solo trae un id, y el estado y el
-  monto reales se consultan contra la API. Si el monto no coincide con `pedidos.total`,
-  el pago queda `fallido` y el pedido no se libera.
+  monto reales se consultan contra la API. Si el monto no coincide con lo que había que pagar
+  (`total + costo_envio`, comparado al centavo), el pago queda `fallido` y el pedido no se libera.
 - **Es idempotente**: MercadoPago reintenta las notificaciones, así que un pago que ya
   está en un estado terminal no vuelve a tocar nada. Sin esa guarda, un aviso repetido
   devolvería el stock dos veces.
@@ -817,9 +868,9 @@ Los casos de prueba están en `postman/backend-pagos.js`.
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| `GET` | `/api/pedido/listar` | Pedidos disponibles: pagados (`en_preparacion` o `preparado`) y sin repartidor, con su `estado`. Filtros: `pagina`, `limite` |
+| `GET` | `/api/pedido/listar` | Pedidos disponibles: pagados o en efectivo (`en_preparacion` o `preparado`) y sin repartidor, con su `estado`, `metodo_pago` y `total_a_pagar`. Filtros: `pagina`, `limite` |
 | `PATCH` | `/api/pedido/asignar/:idPedido` | Acepta el pedido: `repartidor_id`, `en_camino` y código de entrega |
-| `PATCH` | `/api/pedido/entrega/:idPedido` | Confirma la entrega. Body: `{ codigoPedido }` y, opcional, `{ latitud, longitud }` |
+| `PATCH` | `/api/pedido/entrega/:idPedido` | Confirma la entrega. Body: `{ codigoPedido }` y, opcional, `{ latitud, longitud }`. Trae `cobrado_en_efectivo` |
 | `PATCH` | `/api/pedido/retiro/:idPedido` | "Ya retiré": el pedido salió del comercio. Body: `{ retirado: true }` (`false` lo deshace). Devuelve `retirado_en` |
 | `GET` | `/api/repartidor/disponibilidad` | `{ disponible, pedido_en_curso }` |
 | `PATCH` | `/api/repartidor/disponibilidad` | Entrar o salir de servicio. Body: `{ disponible }` |
@@ -833,6 +884,10 @@ Flujo: el pago aprobado deja el pedido en `en_preparacion` → el comercio lo ma
 acepta → el cliente recibe el código por notificación → el repartidor confirma la entrega
 con ese código y vuelve a quedar disponible.
 
+- **Efectivo.** El listado, el pedido que devuelve aceptar y `en_curso` de `/repartidor/entregas`
+  traen `metodo_pago`, `costo_envio` y `total_a_pagar`: con `efectivo`, el repartidor ve cuánto
+  tiene que cobrarle al cliente antes de tomar el pedido y mientras lo lleva. Al confirmar la
+  entrega, ese cobro queda registrado (ver Pagos).
 - **Se puede tomar antes de que esté listo.** El repartidor acepta pedidos en
   `en_preparacion` o en `preparado`; el listado le dice cuál es cuál, para que decida si le
   conviene ir ya o esperar. Hasta la semana 13 solo se aceptaba `en_preparacion`, y un
@@ -1076,7 +1131,7 @@ y desde cualquier estado no terminal -> cancelado
 
 | Transición | Quién la dispara | Dónde |
 |---|---|---|
-| `pago_espera` → `en_preparacion` | Pago aprobado | `aplicarResultadoPago` |
+| `pago_espera` → `en_preparacion` | Pago aprobado, o confirmar el carrito con efectivo (en la misma transacción) | `aplicarResultadoPago`, `confirmarCarrito` |
 | `en_preparacion` → `preparado` | El comercio (`PATCH /api/comercios/pedidos/:id/subir`) | `subirPedido` |
 | `en_preparacion` / `preparado` → `en_camino` | Un repartidor lo toma | `asignarPedidoARepartidor` |
 | `en_camino` → `entregado` | El repartidor, con el código del cliente | `confirmarEntregaPedido` |

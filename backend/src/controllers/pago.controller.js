@@ -55,9 +55,15 @@ const LARGO_MAXIMO_MOTIVO = 255;
 // Busca un pedido y verifica que sea del cliente autenticado.
 // Sirve tanto con el pool como con una conexion de transaccion.
 // Devuelve { pedido } o { error: { codigo, mensaje } }
+//
+// total son los productos y total_a_pagar es lo que se le cobra al cliente: los productos
+// mas el envio. Los pedidos de antes del 29/11 tienen costo_envio 0, asi que para ellos
+// los dos valen lo mismo. La suma la hace la base: con DECIMAL no hay error de coma.
 const buscarPedidoDelCliente = async (conexion, pedidoId, clienteId) => {
     const [pedidos] = await conexion.query(
-        `SELECT id, cliente_id, comercio_id, estado, total FROM pedidos WHERE id = ?`,
+        `SELECT id, cliente_id, comercio_id, estado, total, costo_envio,
+                (total + costo_envio) AS total_a_pagar, metodo_pago
+         FROM pedidos WHERE id = ?`,
         [pedidoId]
     );
 
@@ -70,6 +76,23 @@ const buscarPedidoDelCliente = async (conexion, pedidoId, clienteId) => {
     }
 
     return { pedido: pedidos[0] };
+};
+
+// Un pedido en efectivo se paga al recibirlo: no hay nada que pagar online ni un resultado
+// de MercadoPago que simular. Sin esta guarda, simular un pago aprobado "cobraba" el
+// efectivo (el pago pendiente pasaba a aprobado) sin que el repartidor hubiera entregado
+// nada. Va antes de mirar el estado: un pedido en efectivo nunca esta en pago_espera, y el
+// mensaje generico de "ya no se puede pagar" no le explica nada al cliente.
+const rechazarPagoOnlineDeEfectivo = (res, pedido) => {
+    if (pedido.metodo_pago !== 'efectivo') {
+        return null;
+    }
+
+    return res.status(409).json({
+        codigo: 409,
+        estado: "error",
+        datos: { mensaje: "Este pedido se paga en efectivo cuando te lo entregan: no hay nada que pagar online" }
+    });
 };
 
 // Traduce el status de MercadoPago al ENUM de pagos.estado.
@@ -156,7 +179,7 @@ const aplicarResultadoPago = async (connection, { pedidoId, estadoExterno, motiv
     // momento correcto para avisarle que tiene un pedido nuevo para preparar. Y el del
     // cliente, que se entera de como salio su pago (semana 11).
     const [pedidos] = await connection.query(
-        `SELECT p.id, p.estado, p.total,
+        `SELECT p.id, p.estado, p.total, (p.total + p.costo_envio) AS total_a_pagar,
                 co.usuario_id AS comercio_usuario_id,
                 co.nombre AS comercio_nombre,
                 cl.usuario_id AS cliente_usuario_id
@@ -217,20 +240,22 @@ const aplicarResultadoPago = async (connection, { pedidoId, estadoExterno, motiv
                 administradores: {
                     tipo: "pago_a_devolver",
                     titulo: "Pago a devolver",
-                    mensaje: `Se aprobó un pago de $${pedido.total} para el pedido #${pedidoId}, que ya estaba en estado "${pedido.estado}". Hay que devolver el dinero.`,
+                    mensaje: `Se aprobó un pago de $${pedido.total_a_pagar} para el pedido #${pedidoId}, que ya estaba en estado "${pedido.estado}". Hay que devolver el dinero.`,
                     url: `/admin/pedidos/${pedidoId}`
                 }
             } : null
         };
     }
 
-    // El monto lo decide la base, no la notificacion: si no coincide con el total del
-    // pedido, alguien pago de menos y el pedido no se libera.
-    if (nuevoEstado === 'aprobado' && Number(monto) !== Number(pedido.total)) {
+    // El monto lo decide la base, no la notificacion: si no coincide con lo que se tenia
+    // que pagar (los productos mas el envio), alguien pago de menos y el pedido no se
+    // libera. Se compara al centavo y no con !==: MercadoPago devuelve la suma de los items
+    // como un float, y con el item del envio sumado un 0.1 + 0.2 haria fallar un pago bueno.
+    if (nuevoEstado === 'aprobado' && Math.abs(Number(monto) - Number(pedido.total_a_pagar)) >= 0.005) {
         await connection.query(
             `UPDATE pagos SET estado = 'fallido', motivo_rechazo = ?, referencia_externa = ? WHERE id = ?`,
             [
-                recortarMotivo(`El monto pagado (${monto}) no coincide con el total del pedido (${pedido.total})`),
+                recortarMotivo(`El monto pagado (${monto}) no coincide con el total del pedido (${pedido.total_a_pagar})`),
                 referenciaExterna,
                 pago.id
             ]
@@ -341,6 +366,11 @@ const iniciarPago = async (req, res) => {
             });
         }
 
+        const efectivo = rechazarPagoOnlineDeEfectivo(res, pedido);
+        if (efectivo) {
+            return efectivo;
+        }
+
         // El pedido solo se puede pagar mientras está en 'pago_espera' (recién creado,
         // esperando el pago del cliente). Cualquier otro estado significa que
         // ya se pagó, ya avanzó, o ya se canceló.
@@ -370,22 +400,32 @@ const iniciarPago = async (req, res) => {
 
         // La llamada a la pasarela va FUERA de la transaccion: no conviene tener una
         // transaccion abierta esperando una respuesta de red.
-        const { referenciaExterna, urlPago } = await crearPreferencia({ pedidoId: id, items });
+        const { referenciaExterna, urlPago } = await crearPreferencia({
+            pedidoId: id,
+            items,
+            costoEnvio: Number(pedido.costo_envio),
+            metodo: pedido.metodo_pago
+        });
 
         await connection.beginTransaction();
 
         // pagos tiene UNIQUE KEY uq_pagos_pedido: hay una sola fila por pedido, asi que
         // un reintento actualiza la que ya existe en vez de insertar otra.
+        //
+        // metodo es lo que el cliente eligio en el checkout (mercadopago o tarjeta_credito;
+        // el efectivo no llega hasta aca). Un reintento lo vuelve a escribir: el pedido no
+        // cambia de medio, pero una fila vieja de antes del 29/11 decia siempre mercadopago.
         await connection.query(
             `INSERT INTO pagos (pedido_id, metodo, estado, monto, referencia_externa)
-             VALUES (?, 'mercadopago', 'pendiente', ?, ?)
+             VALUES (?, ?, 'pendiente', ?, ?)
              ON DUPLICATE KEY UPDATE
+                metodo             = VALUES(metodo),
                 estado             = 'pendiente',
                 monto              = VALUES(monto),
                 referencia_externa = VALUES(referencia_externa),
                 motivo_rechazo     = NULL,
                 fecha_pago         = NULL`,
-            [id, pedido.total, referenciaExterna]
+            [id, pedido.metodo_pago, pedido.total_a_pagar, referenciaExterna]
         );
 
         // Se commitea ANTES de devolver la URL a proposito: asi la fila de pagos ya
@@ -400,7 +440,7 @@ const iniciarPago = async (req, res) => {
                 pago: {
                     pedido_id: id,
                     estado: "pendiente",
-                    monto: Number(pedido.total),
+                    monto: Number(pedido.total_a_pagar),
                     referencia_externa: referenciaExterna
                 },
                 url_pago: urlPago,
@@ -568,7 +608,14 @@ const consultarPagoPedido = async (req, res) => {
             estado: "exito",
             datos: {
                 pago: pagos[0],
-                pedido: { id: pedido.id, estado: pedido.estado, total: Number(pedido.total) }
+                pedido: {
+                    id: pedido.id,
+                    estado: pedido.estado,
+                    metodo_pago: pedido.metodo_pago,
+                    total: Number(pedido.total),
+                    costo_envio: Number(pedido.costo_envio),
+                    total_a_pagar: Number(pedido.total_a_pagar)
+                }
             }
         });
 
@@ -628,9 +675,14 @@ const simularPago = async (req, res) => {
             });
         }
 
-        // Sin monto explicito se simula un pago correcto por el total. Mandandolo a mano
-        // se puede probar la verificacion de monto.
-        const montoSimulado = monto !== undefined ? Number(monto) : Number(pedido.total);
+        const efectivo = rechazarPagoOnlineDeEfectivo(res, pedido);
+        if (efectivo) {
+            return efectivo;
+        }
+
+        // Sin monto explicito se simula un pago correcto por lo que hay que pagar (los
+        // productos mas el envio). Mandandolo a mano se puede probar la verificacion de monto.
+        const montoSimulado = monto !== undefined ? Number(monto) : Number(pedido.total_a_pagar);
 
         await connection.beginTransaction();
 

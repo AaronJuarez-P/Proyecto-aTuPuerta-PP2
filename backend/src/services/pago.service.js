@@ -49,11 +49,67 @@ const obtenerCliente = () => {
     return clienteMp;
 };
 
+// Lo que Checkout Pro tiene que ocultar cuando el cliente eligio "Tarjeta de crédito" en el
+// checkout (pedidos.metodo_pago): todo lo que no es credito. OJO, no es un "solo credito"
+// estricto: MercadoPago puede seguir ofreciendole el dinero en cuenta a quien tenga la
+// sesion iniciada, y las preferencias no garantizan poder sacarlo. Un "solo credito" de
+// verdad pide Checkout API, o sea un formulario de tarjeta propio.
+const TIPOS_QUE_NO_SON_CREDITO = ['debit_card', 'prepaid_card', 'ticket', 'atm', 'bank_transfer'];
+
+// El cuerpo de la preferencia de Checkout Pro. Es una funcion pura (no llama a nadie): con
+// MP_MODO=mock crearPreferencia nunca llega a armarlo, y asi se puede probar solo.
+//
+// costoEnvio es lo que paga el cliente por el viaje (pedidos.costo_envio). Va como un item
+// mas ("Envío", una unidad) porque MercadoPago cobra la suma de los items, y el webhook
+// compara ese monto con total + costo_envio. Con 0 no se agrega: MercadoPago rechaza los
+// items de precio 0.
+//
+// metodo es pedidos.metodo_pago. El numero de la tarjeta nunca pasa por este backend: lo
+// carga el cliente en la pagina de MercadoPago.
+const armarCuerpoPreferencia = ({ pedidoId, items, costoEnvio = 0, metodo = 'mercadopago' }) => {
+    const itemsMp = items.map((item) => ({
+        id: String(item.producto_id),
+        title: item.producto_nombre,
+        quantity: item.cantidad,
+        unit_price: Number(item.precio_unit),
+        currency_id: MONEDA
+    }));
+
+    if (Number(costoEnvio) > 0) {
+        itemsMp.push({
+            id: 'envio',
+            title: 'Envío',
+            quantity: 1,
+            unit_price: Number(costoEnvio),
+            currency_id: MONEDA
+        });
+    }
+
+    return {
+        items: itemsMp,
+        // Es como el webhook sabe despues a que pedido corresponde el pago
+        external_reference: String(pedidoId),
+        notification_url: `${urlPublica()}/api/pagos/webhook`,
+        back_urls: {
+            success: `${urlPublica()}/api/pagos/retorno`,
+            failure: `${urlPublica()}/api/pagos/retorno`,
+            pending: `${urlPublica()}/api/pagos/retorno`
+        },
+        ...(metodo === 'tarjeta_credito' && {
+            payment_methods: {
+                excluded_payment_types: TIPOS_QUE_NO_SON_CREDITO.map((id) => ({ id }))
+            }
+        })
+    };
+};
+
 // Crea la preferencia de Checkout Pro y devuelve a donde hay que mandar al cliente.
 //
 // items: filas de items_pedido con el nombre del producto ya resuelto
+// costoEnvio: lo que paga el cliente por el viaje, aparte de los items
+// metodo: pedidos.metodo_pago ('mercadopago' o 'tarjeta_credito')
 // Devuelve { referenciaExterna, urlPago }
-const crearPreferencia = async ({ pedidoId, items }) => {
+const crearPreferencia = async ({ pedidoId, items, costoEnvio = 0, metodo = 'mercadopago' }) => {
     if (esModoMock()) {
         return {
             referenciaExterna: `MOCK-${pedidoId}-${Date.now()}`,
@@ -64,23 +120,7 @@ const crearPreferencia = async ({ pedidoId, items }) => {
     const preferencia = new Preference(obtenerCliente());
 
     const respuesta = await preferencia.create({
-        body: {
-            items: items.map((item) => ({
-                id: String(item.producto_id),
-                title: item.producto_nombre,
-                quantity: item.cantidad,
-                unit_price: Number(item.precio_unit),
-                currency_id: MONEDA
-            })),
-            // Es como el webhook sabe despues a que pedido corresponde el pago
-            external_reference: String(pedidoId),
-            notification_url: `${urlPublica()}/api/pagos/webhook`,
-            back_urls: {
-                success: `${urlPublica()}/api/pagos/retorno`,
-                failure: `${urlPublica()}/api/pagos/retorno`,
-                pending: `${urlPublica()}/api/pagos/retorno`
-            }
-        }
+        body: armarCuerpoPreferencia({ pedidoId, items, costoEnvio, metodo })
     });
 
     // Con credenciales de prueba hay que mandar al cliente al sandbox_init_point.
@@ -133,4 +173,4 @@ const validarFirmaWebhook = ({ xSignature, xRequestId, dataId }) => {
     });
 };
 
-module.exports = { esModoMock, crearPreferencia, consultarPago, validarFirmaWebhook };
+module.exports = { esModoMock, armarCuerpoPreferencia, crearPreferencia, consultarPago, validarFirmaWebhook };

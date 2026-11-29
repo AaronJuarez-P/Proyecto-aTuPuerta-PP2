@@ -18,10 +18,26 @@ export const cambiarCantidadEnCarrito = (idProducto, cantidad) =>
 export const quitarDelCarrito = (idProducto) =>
   pedir(`/carrito/${idProducto}`, { metodo: 'DELETE' })
 
-// Crea un pedido por comercio. Sin dirección usa la del perfil del cliente.
-// -> { pedidos: [{ pedidoId, comercioId, comercio, total, distancia_km, tiempo_estimado, ... }] }
-export const confirmarCarrito = (direccionEntrega) =>
-  pedir('/carrito/confirmar', {
+// Cuánto va a costar el envío de cada pedido del carrito, antes de confirmar. Es la misma
+// cuenta que hace confirmar, así que lo que se ve es lo que se cobra. Sin dirección usa la
+// del perfil del cliente.
+// -> { envios: [{ comercio_id, distancia_km, tiempo_estimado, costo_envio, origen_datos }], total_envio }
+export const cotizarEnvio = (direccionEntrega) =>
+  pedir('/carrito/envio', {
     metodo: 'POST',
     body: direccionEntrega ? { direccion_entrega: direccionEntrega } : {},
+  })
+
+// Crea un pedido por comercio. Sin dirección usa la del perfil del cliente. metodoPago es
+// cómo eligió pagar ('tarjeta_credito', 'mercadopago' o 'efectivo'); sin él, MercadoPago.
+// Con efectivo el pedido sale directo a preparación: no espera ningún pago.
+// -> { pedidos: [{ pedidoId, comercioId, comercio, metodo_pago, estado, total, costo_envio,
+//      total_a_pagar, distancia_km, tiempo_estimado, ... }] }
+export const confirmarCarrito = ({ direccionEntrega, metodoPago } = {}) =>
+  pedir('/carrito/confirmar', {
+    metodo: 'POST',
+    body: {
+      ...(direccionEntrega && { direccion_entrega: direccionEntrega }),
+      ...(metodoPago && { metodo_pago: metodoPago }),
+    },
   })

@@ -118,7 +118,7 @@ export default function AdminPedidos() {
                     <td>{pedido.cliente}</td>
                     <td>{pedido.comercio}</td>
                     <td>{pedido.repartidor ?? 'Sin asignar'}</td>
-                    <td>{formatearPrecio(pedido.total)}</td>
+                    <td>{formatearPrecio(pedido.total_a_pagar)}</td>
                     <td>{pedido.pago ? <EstadoBadge tipo="pago" estado={pedido.pago} /> : 'Sin pago'}</td>
                     <td><EstadoBadge estado={pedido.estado} /></td>
                   </tr>

@@ -101,7 +101,9 @@ y la licencia" en `backend/readme.md`).
 Con el `.env.example` tal cual, nada depende de cuentas externas:
 
 - `MP_MODO=mock`: no hay MercadoPago de verdad. El detalle del pedido muestra un simulador
-  para aprobar o rechazar el pago.
+  para aprobar o rechazar el pago (con tarjeta de crédito o MercadoPago). Con **efectivo** no
+  hay simulador: el pedido sale directo a preparación y el pago queda cobrado cuando el
+  repartidor confirma la entrega con el código.
 - `MAPS_MODO=mock`: las direcciones se ubican alrededor de `MAPS_CENTRO_LAT/LNG` y el mapa
   dibuja la ruta como una línea recta. El panel del repartidor tiene "Simular avance" para
   la demo sin GPS.

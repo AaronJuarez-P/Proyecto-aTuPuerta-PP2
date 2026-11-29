@@ -28,7 +28,9 @@ por fase, a medida que se tomaba cada decisión.
     registro. **Falta volver a indexar**
 16. [Corpus: logo y fotos](#corpus-logo-y-fotos-2411): el logo del comercio y la foto de
     los productos. **Falta volver a indexar**
-17. [Qué probé y descarté](#qué-probé-y-descarté)
+17. [Corpus: medios de pago, envío y recuperar la contraseña](#corpus-medios-de-pago-envío-y-recuperar-la-contraseña-2911):
+    el efectivo, el costo de envío y "¿Olvidaste tu contraseña?". **Ya se volvió a indexar**
+18. [Qué probé y descarté](#qué-probé-y-descarté)
 
 ## Entorno y base (Fase 1)
 
@@ -1165,6 +1167,85 @@ esto, Docker y Ollama no estaban levantados, así que el Portero todavía no sab
 de las fotos. Después de `node --env-file=.env indexar.mjs` tienen que quedar 39 fragmentos.
 Conviene probar con `preguntar.mjs "¿Cómo pongo el logo de mi comercio?"` y repasar "¿Cómo
 cargo un producto nuevo?", que ahora nombra la foto.
+
+## Corpus: medios de pago, envío y recuperar la contraseña (29/11)
+
+La app sumó tres cosas, y por la regla del grupo el corpus se actualizó en el mismo cambio:
+el cliente elige cómo pagar (tarjeta de crédito, MercadoPago o efectivo), paga el envío, y el
+inicio de sesión tiene "¿Olvidaste tu contraseña?". Es la primera vez que "pago en efectivo"
+y "costo de envío" salen de la lista de temas que el grupo no había definido (Fase 2).
+
+- **"¿Cómo pago mi pedido?"** (`ayuda-clientes.md`) ya no dice "por ahora, el único medio de
+  pago de la app es MercadoPago". Explica los tres medios y cuándo se paga cada uno: con
+  tarjeta o MercadoPago, desde el detalle del pedido y por MercadoPago (los datos de la
+  tarjeta nunca pasan por ATuPuerta); con efectivo, en mano al repartidor, con el pedido ya
+  en preparación. Se reescribió adentro de sus dos párrafos, así que **sigue en el renglón
+  25**, el que se abre en la demo. Pasa de 572 a 1214 caracteres.
+- **Tres preguntas de `ayuda-clientes.md` suman el medio de pago y el envío, sin agregar
+  renglones:** "¿Cómo hago un pedido?" (686 a 931), "¿Por qué mi compra se dividió en varios
+  pedidos?" (513 a 647) y "¿Qué significa cada estado de mi pedido?" (700 a 765).
+- **Pregunta nueva al final de `ayuda-clientes.md`:** "¿Cuánto cuesta el envío?" (renglón
+  86, 731 caracteres). Lo paga el cliente: $500 fijos más $80 por kilómetro, redondeado al
+  peso, un envío por pedido, y se ve en el carrito y en el checkout.
+- **Tres preguntas de `ayuda-repartidores.md`, sin agregar renglones:** "¿Cómo tomo un pedido
+  para repartir?" (650 a 790: ve "Cobrás en efectivo"), "¿Cómo confirmo la entrega de un
+  pedido?" (506 a 721: cobra antes de pedir el código) y "¿Cuánto gano por cada entrega?"
+  (477 a 546: la comisión es lo que el cliente paga de envío).
+- **Dos preguntas de `politicas-y-cuenta.md`, sin agregar renglones:** "¿Puedo cancelar un
+  pedido?" (551 a 728: uno en efectivo tampoco se cancela desde la app) y "¿Me devuelven la
+  plata si se cancela un pedido que ya pagué?" (665 a 808: uno en efectivo cancelado antes de
+  entregarse figura como "No se cobró").
+- **Pregunta nueva al final de `politicas-y-cuenta.md`:** "¿Qué hago si me olvidé la
+  contraseña?" (renglón 55, 1253 caracteres). Era la que había quedado pendiente de la
+  recuperación de contraseña.
+- **Todo sale del código:**
+  - "Tarjeta de crédito", "MercadoPago", "Efectivo al recibir", "Total a pagar" y "Pagás en
+    efectivo" son de `frontend/src/pages/Checkout/Checkout.jsx` y de `Pedido/Pedido.jsx`.
+    "Cobrás en efectivo" y "Cobrale … en efectivo antes de pedirle el código" son de
+    `RepartidorAdmin.jsx`. "No se cobró" es de `ESTADOS_COBRO` en `utils/estados.js`.
+  - Los $500 más $80 por kilómetro son los valores por defecto de `calcularComision`, y el
+    redondeo al peso es el de `calcularCostoEnvio` (ambos en `services/pedido.service.js`).
+  - "¿Olvidaste tu contraseña?", "Mandarme un código", "Cambiar contraseña", "Reenviar
+    código" y "Usar otro correo" son de `Login.jsx` y `RecuperarContrasena.jsx`. Los 15
+    minutos, los 5 intentos y el minuto entre envíos son los de `verificacion.service.js`.
+- **Lo que el corpus no afirma:** cómo le llega al comercio la plata que el repartidor cobra
+  en efectivo. El grupo todavía no lo definió.
+- **Son 41 preguntas** (antes 39).
+
+**Se volvió a indexar** (`node --env-file=.env indexar.mjs`, 23 segundos, 41 fragmentos).
+La tabla tenía 37 de la indexación del 5/11, así que esta pasada también puso al día los
+cambios del 11/11 (verificación del correo), del 12/11 (CUIT, DNI y licencia) y del 24/11
+(logo y fotos), que decían "falta volver a indexar".
+
+**Qué se vio:**
+- **La búsqueda trae primero la pregunta nueva** (`preguntar.mjs --sin-modelo`): "¿puedo
+  pagar en efectivo?" trae "¿Cómo pago mi pedido?" (0.700, antes 0.616), "¿Cuánto cuesta el
+  envío?" trae la suya (0.743) y "me olvidé la contraseña" trae la suya (0.686).
+- **El modelo contesta bien:** "¿puedo pagar en efectivo?" dice que sí, al recibir el pedido;
+  "¿cuánto cuesta el envío de un pedido de 3 km?" dice $740, con la cuenta.
+- **`evaluar.mjs`**, con 41 fragmentos, contra la medición del 5/11 (37):
+
+| Medida | 5/11 | 29/11 |
+|---|---|---|
+| La correcta sale primera | 9 de 15 | 10 de 15 |
+| La correcta está entre las 3 | 14 de 15 | 14 de 15 |
+| La correcta le llega al modelo | 13 de 15 | 13 de 15 |
+| Las que no están, rechazadas por el umbral | 5 de 5 | 4 de 5 |
+
+- **Lo que cambió es una sola pregunta:** "¿puedo pedir un remís por la app?" ahora pasa el
+  umbral, con 0.572 contra 0.57, y trae "¿Cómo tomo un pedido para repartir?". El modelo
+  igual contesta "No lo encuentro en los documentos.", así que en la práctica el Portero la
+  sigue rechazando. No se tocó el umbral: es una decisión de Santiago, y 0.002 de diferencia
+  no alcanza para moverlo. "¿hacen envíos a Santa Fe capital?" ahora trae "¿Cuánto cuesta el
+  envío?", con 0.492, y el umbral la rechaza.
+
+**Para decidir, y no se tocó:**
+- **`distribucion.mjs` marca "¿Cuánto cuesta el envío?" como "NO está"**, y ahora sí está (con
+  0.743 es la más alta de la lista). Habría que pasarla a "está" o reemplazarla por otra que
+  siga sin respuesta, como "¿Tienen descuentos para estudiantes?" (0.492).
+- **"¿puedo pagar en efectivo?" era la pregunta de reserva que fallaba en la demo**, porque la
+  app solo ofrecía MercadoPago. Ahora responde bien: la falla de la demo sigue siendo la otra,
+  "¿por qué me sacó de la cuenta si no toqué nada?" (0.547).
 
 ## Qué probé y descarté
 
