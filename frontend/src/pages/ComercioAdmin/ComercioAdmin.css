@@ -265,6 +265,7 @@
 
   .comercio-admin-page .comercio-admin-acciones {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 14px;
   }
@@ -304,8 +305,13 @@
       flex-direction: column;
     }
   
-    .comercio-admin-page .pedidos-count {
+    /* Los dos contadores (por aceptar y por preparar) se reparten el ancho */
+    .comercio-admin-page .comercio-admin-acciones {
       width: 100%;
+    }
+
+    .comercio-admin-page .pedidos-count {
+      flex: 1 1 120px;
     }
   
     .comercio-admin-page .pedido-admin-content {

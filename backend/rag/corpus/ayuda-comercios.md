@@ -28,11 +28,13 @@ Como comercio, en "Productos" tocá "Dar de baja" en la fila del producto y conf
 
 La baja no lo borra: el producto sigue en tu lista como "Dado de baja", y cuando quieras lo volvés a poner a la venta con el botón "Volver a vender". Si solo te quedaste sin unidades, no hace falta darlo de baja: con stock en cero se muestra "Sin stock" y no se puede comprar.
 
-## ¿Cuándo me llega un pedido y cómo aviso que está listo?
+## ¿Cuándo me llega un pedido y cómo lo acepto, lo preparo y aviso que está listo?
 
-Como comercio, un pedido te llega recién cuando el cliente lo paga: los pedidos que esperan el pago no los ves. Cuando se acredita el pago, recibís una notificación y el pedido aparece en "Pedidos y ventas", pestaña "Para preparar", con sus productos y el cliente. Los más viejos aparecen primero y la lista se actualiza sola.
+Como comercio, un pedido te llega recién cuando el cliente lo paga (o cuando lo confirma en efectivo): los pedidos que esperan el pago no los ves. Ahí recibís una notificación y el pedido aparece en "Pedidos y ventas", pestaña "Nuevos", con sus productos y el cliente. Los más viejos aparecen primero y la lista se actualiza sola.
 
-Cuando lo terminás, tocá "✓ Está listo para retirar": pasa a "Listo para retirar" y los repartidores ven que ya pueden ir a buscarlo. Un repartidor también puede tomarlo mientras todavía lo estás preparando: en ese caso sale de "Para preparar" y aparece en la pestaña "En curso", con el nombre del repartidor. Ojo: el cliente puede cancelar un pedido durante los primeros minutos de preparación, mientras ningún repartidor lo tome y todavía no lo marcaste listo; si pasa, te llega una notificación "no lo prepares", el pedido sale de tu lista y los productos vuelven a tu stock.
+Atendés cada pedido en tres pasos, con un botón en cada uno. Primero tocá "Aceptar pedido": pasa a "Aceptado", se mueve a la pestaña "Para preparar" y al cliente le llega un aviso de que lo aceptaste. Cuando arrancás con la preparación, tocá "Empezar a preparar": pasa a "En preparación" y recién ahí los repartidores lo ven en su lista (antes no). Cuando lo terminás, tocá "✓ Está listo para retirar": pasa a "Listo para retirar" y los repartidores ven que ya pueden ir a buscarlo. No hay un botón para rechazar un pedido.
+
+Un repartidor también puede tomarlo mientras todavía lo estás preparando: en ese caso sale de "Para preparar" y aparece en la pestaña "En curso", con el nombre del repartidor. Ojo: el cliente puede cancelar un pedido durante los primeros minutos desde que te llegó (5 con la configuración actual), aunque ya lo hayas aceptado, mientras ningún repartidor lo tome y todavía no lo marcaste listo; si pasa, te llega una notificación "no lo prepares", el pedido sale de tu lista y los productos vuelven a tu stock.
 
 ## ¿Dónde veo mis ventas?
 

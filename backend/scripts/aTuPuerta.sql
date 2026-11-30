@@ -159,7 +159,7 @@ CREATE TABLE pedidos (
   cliente_id         INT NOT NULL,
   comercio_id        INT NOT NULL,
   repartidor_id      INT NULL,
-  estado             ENUM('pago_espera','en_preparacion','preparado','en_camino','entregado','cancelado')
+  estado             ENUM('pago_espera','por_aceptar','aceptado','en_preparacion','preparado','en_camino','entregado','cancelado')
                        NOT NULL DEFAULT 'pago_espera',
   direccion_entrega  VARCHAR(200) NOT NULL,
   total              DECIMAL(10,2) NOT NULL,
@@ -468,12 +468,13 @@ CREATE TABLE notificaciones_leidas (
 ALTER TABLE pedidos
   ADD COLUMN motivo_cancelacion VARCHAR(255) NULL AFTER estado;
 
--- Hasta cuándo puede el cliente cancelar un pedido que ya está en preparación
+-- Hasta cuándo puede el cliente cancelar un pedido que ya le llegó al comercio
 -- (PATCH /api/pedidos/:id/cancelar). Lo escribe cambiarEstadoPedido cuando el pedido
--- entra a 'en_preparacion' (NOW() + CANCELACION_MINUTOS, 5 por defecto): por ahí pasan
--- el pago aprobado y la confirmación en efectivo. Es una foto fija de ese momento.
+-- entra a 'por_aceptar' (NOW() + CANCELACION_MINUTOS, 5 por defecto): por ahí pasan
+-- el pago aprobado y la confirmación en efectivo. Es una foto fija de ese momento, y
+-- vale mientras el pedido esté en 'por_aceptar', 'aceptado' o 'en_preparacion'.
 -- NULL = el pedido no tiene ventana para cancelarse: es el caso de los pedidos de antes
--- de esta columna (la semilla incluida) y de los que nunca entraron en preparación.
+-- de esta columna (la semilla incluida) y de los que nunca le llegaron al comercio.
 -- Es DATETIME y no TIMESTAMP, y se compara siempre con NOW() dentro del SQL, por la
 -- misma razón que en registros_pendientes: así no depende del reloj ni de la zona
 -- horaria de quien corre el backend.

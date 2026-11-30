@@ -940,10 +940,11 @@ la notificación llega al webhook → el pedido avanza o se cancela.
   viajara, MercadoPago cobraría menos de lo que el webhook espera y el pago se rechazaría por monto
   inválido.
 - **`efectivo`** no espera ningún pago online. Al confirmar el carrito, el pedido nace en
-  `pago_espera` y en la misma transacción pasa a `en_preparacion` (en la auditoría queda
-  `"pago_espera -> en_preparacion: se paga en efectivo al recibirlo"`), con una fila en `pagos`
-  (`efectivo`, `pendiente`, monto = el total a pagar). El comercio y los repartidores se enteran en
-  ese momento, como cuando se aprueba un pago.
+  `pago_espera` y en la misma transacción pasa a `por_aceptar` (en la auditoría queda
+  `"pago_espera -> por_aceptar: se paga en efectivo al recibirlo"`), con una fila en `pagos`
+  (`efectivo`, `pendiente`, monto = el total a pagar). El cliente y el comercio se enteran en ese
+  momento, como cuando se aprueba un pago; los repartidores, recién cuando el comercio lo acepta y
+  empieza a prepararlo (ver [Ciclo de vida del pedido](#ciclo-de-vida-del-pedido--semana-7)).
   - **Al entregar**, el código que el cliente le dicta al repartidor prueba que se encontraron: el
     pago pasa a `aprobado` con su `fecha_pago`, y la respuesta de `PATCH /pedido/entrega/:id` trae
     `cobrado_en_efectivo: true`.
@@ -951,8 +952,8 @@ la notificación llega al webhook → el pedido avanza o se cancela.
     `fallido` ("no se cobró") y `reembolso_manual` es `false`, porque no hay devolución que hacer.
   - **No se paga ni se simula online** (`409`). Sin esa guarda, simular un pago aprobado "cobraba"
     el efectivo sin que el repartidor hubiera entregado nada.
-  - **El cliente lo cancela durante los primeros minutos de preparación**, mientras ninguna
-    repartidora lo tome (ver [Ciclo de vida del pedido](#ciclo-de-vida-del-pedido--semana-7)):
+  - **El cliente lo cancela durante los primeros minutos desde que le llegó al comercio**,
+    mientras ninguna repartidora lo tome (ver [Ciclo de vida del pedido](#ciclo-de-vida-del-pedido--semana-7)):
     como con el administrador, no se cobró nada, el pago pasa a `fallido` y no hay devolución que
     hacer. Pasado ese plazo, o con una repartidora que ya lo tomó, la vía es un reclamo, igual que
     con un pedido pagado.
@@ -986,7 +987,8 @@ la notificación llega al webhook → el pedido avanza o se cancela.
   "requiere devolución manual" y les llega un aviso a los administradores. Sin esta
   guarda, el webhook contestaría `500` y MercadoPago lo reintentaría para siempre.
 - Al cliente le llega una notificación con el resultado (`pago_aprobado` o
-  `pago_rechazado`), y al comercio y a los repartidores la de pedido nuevo.
+  `pago_rechazado`), y al comercio la de pedido nuevo ("aceptalo para empezar a prepararlo"). Los
+  repartidores no: el pedido les llega cuando el comercio empieza a prepararlo.
 - `pagos` tiene `UNIQUE KEY uq_pagos_pedido`: una sola fila por pedido, así que un
   reintento actualiza la que ya existe.
 
@@ -996,7 +998,7 @@ Los casos de prueba están en `postman/backend-pagos.js`.
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| `GET` | `/api/pedido/listar` | Pedidos disponibles: pagados o en efectivo (`en_preparacion` o `preparado`) y sin repartidor, con su `estado`, `metodo_pago`, `propina` y `total_a_pagar`. Filtros: `pagina`, `limite` |
+| `GET` | `/api/pedido/listar` | Pedidos disponibles: los que el comercio ya está preparando o ya dejó listos (`en_preparacion` o `preparado`) y sin repartidor, con su `estado`, `metodo_pago`, `propina` y `total_a_pagar`. Un pedido `por_aceptar` o `aceptado` todavía no aparece. Filtros: `pagina`, `limite` |
 | `PATCH` | `/api/pedido/asignar/:idPedido` | Acepta el pedido: `repartidor_id`, `en_camino` y código de entrega |
 | `PATCH` | `/api/pedido/entrega/:idPedido` | Confirma la entrega. Body: `{ codigoPedido }` y, opcional, `{ latitud, longitud }`. Trae `cobrado_en_efectivo` |
 | `PATCH` | `/api/pedido/retiro/:idPedido` | "Ya retiré": el pedido salió del comercio. Body: `{ retirado: true }` (`false` lo deshace). Devuelve `retirado_en` |
@@ -1007,10 +1009,11 @@ Los casos de prueba están en `postman/backend-pagos.js`.
 Cadena de middlewares: `verificarToken` → `verificarRol('repartidor')` → `resolverRepartidor`
 (busca el repartidor en la base y exige que el usuario siga activo).
 
-Flujo: el pago aprobado deja el pedido en `en_preparacion` → el comercio lo marca
-`preparado` cuando lo tiene listo → el repartidor disponible lo ve en `/pedido/listar` y lo
-acepta → el cliente recibe el código por notificación → el repartidor confirma la entrega
-con ese código y vuelve a quedar disponible.
+Flujo: el pago aprobado (o confirmar en efectivo) deja el pedido en `por_aceptar` → el comercio
+lo acepta (`aceptado`) y empieza a prepararlo (`en_preparacion`) → el repartidor disponible lo
+ve en `/pedido/listar` y lo acepta, antes o después de que el comercio lo marque `preparado` → el
+cliente recibe el código por notificación → el repartidor confirma la entrega con ese código y
+vuelve a quedar disponible.
 
 - **Efectivo.** El listado, el pedido que devuelve aceptar y `en_curso` de `/repartidor/entregas`
   traen `metodo_pago`, `costo_envio` y `total_a_pagar`: con `efectivo`, el repartidor ve cuánto
@@ -1021,10 +1024,11 @@ con ese código y vuelve a quedar disponible.
   `comision`. En efectivo, `total_a_pagar` ya la incluye: es lo que tiene que cobrarle al cliente.
   El `resumen` de `/repartidor/entregas` suma `propinas`: lo que dejaron los pedidos **entregados**.
   La de un pedido que se canceló no cuenta, aunque lo haya tenido en camino.
-- **Se puede tomar antes de que esté listo.** El repartidor acepta pedidos en
-  `en_preparacion` o en `preparado`; el listado le dice cuál es cuál, para que decida si le
-  conviene ir ya o esperar. Hasta la semana 13 solo se aceptaba `en_preparacion`, y un
-  pedido que el comercio marcaba listo ya no lo podía tomar nadie.
+- **Se puede tomar antes de que esté listo, pero no antes de que el comercio lo prepare.** El
+  repartidor acepta pedidos en `en_preparacion` o en `preparado`; el listado le dice cuál es cuál,
+  para que decida si le conviene ir ya o esperar. Un pedido `por_aceptar` o `aceptado` (el
+  comercio todavía no empezó) no se ve, y tomarlo a mano da `409`. Hasta la semana 13 solo se
+  aceptaba `en_preparacion`, y un pedido que el comercio marcaba listo ya no lo podía tomar nadie.
 - **Doble asignación.** Aceptar es un único `UPDATE ... WHERE repartidor_id IS NULL AND
   estado IN ('en_preparacion', 'preparado')`: si dos repartidores aceptan a la vez, el
   segundo afecta 0 filas y recibe `409`. Vive en `services/pedido.service.js`.
@@ -1140,13 +1144,15 @@ Eventos que generan una notificación:
 | Evento | A quién |
 |---|---|
 | Pedido creado (`confirmarCarrito`) | Cliente |
-| Pago aprobado | Cliente, comercio y repartidores (general) |
+| Pago aprobado, o pedido confirmado en efectivo | Cliente y comercio ("aceptalo para empezar a prepararlo") |
 | Pago rechazado o con monto inválido | Cliente |
+| Pedido aceptado por el comercio (`pedido_aceptado`) | Cliente |
+| Pedido en preparación (`pedido_en_preparacion`): el comercio empezó a prepararlo | Cliente y repartidores (general: "Nuevo pedido disponible") |
 | Pedido preparado | Cliente y repartidores (general) |
 | Repartidor asignado / en camino, con el código de entrega | Cliente |
 | Pedido entregado | Cliente |
 | Pedido cancelado por un administrador | Cliente, comercio y repartidor |
-| Pedido cancelado por el cliente en preparación ("no lo prepares") | Comercio |
+| Pedido cancelado por el cliente dentro de su plazo ("no lo prepares") | Comercio |
 | Pedido cancelado por el cliente que ya estaba pagado online (`pago_a_devolver`) | Administradores (general) |
 | Reclamo nuevo | Administradores (general) |
 | Reclamo en revisión, resuelto o rechazado | Quien reclamó |
@@ -1257,23 +1263,39 @@ Los casos de prueba están en `postman/backend-seguimiento.js`.
 ### Ciclo de vida del pedido — semana 7
 
 ```
-pago_espera -> en_preparacion -> preparado -> en_camino -> entregado
-                     |                            ^
-                     +----------------------------+
+pago_espera -> por_aceptar -> aceptado -> en_preparacion -> preparado -> en_camino -> entregado
+                                                |                            ^
+                                                +----------------------------+
 
 y desde cualquier estado no terminal -> cancelado
 ```
 
+El comercio atiende cada pedido en **tres pasos** (30/11): lo acepta, empieza a prepararlo y lo marca
+listo. Antes el pedido entraba solo a `en_preparacion` apenas se pagaba. Recién al empezar a
+prepararlo lo ve una repartidora: `por_aceptar` y `aceptado` no están en el listado de
+`/pedido/listar`, y tomarlos a mano da `409`.
+
 | Transición | Quién la dispara | Dónde |
 |---|---|---|
-| `pago_espera` → `en_preparacion` | Pago aprobado, o confirmar el carrito con efectivo (en la misma transacción) | `aplicarResultadoPago`, `confirmarCarrito` |
+| `pago_espera` → `por_aceptar` | Pago aprobado, o confirmar el carrito con efectivo (en la misma transacción). El pedido le llega al comercio | `aplicarResultadoPago`, `confirmarCarrito` |
+| `por_aceptar` → `aceptado` | El comercio (`PATCH /api/comercios/pedidos/:id/aceptar`) | `aceptarPedido` |
+| `aceptado` → `en_preparacion` | El comercio (`PATCH /api/comercios/pedidos/:id/preparar`). Avisa a los repartidores | `prepararPedido` |
 | `en_preparacion` → `preparado` | El comercio (`PATCH /api/comercios/pedidos/:id/subir`) | `subirPedido` |
 | `en_preparacion` / `preparado` → `en_camino` | Un repartidor lo toma | `asignarPedidoARepartidor` |
 | `en_camino` → `entregado` | El repartidor, con el código del cliente | `confirmarEntregaPedido` |
 | `pago_espera` → `cancelado` | Pago rechazado, o el cliente antes de pagar | `aplicarResultadoPago`, `cancelarMiPedido` |
-| `en_preparacion` → `cancelado` | El cliente, en los primeros minutos y si ninguna repartidora lo tomó | `cancelarMiPedido` |
+| `por_aceptar` / `aceptado` / `en_preparacion` → `cancelado` | El cliente, en los primeros minutos y si ninguna repartidora lo tomó | `cancelarMiPedido` |
 | cualquiera no terminal → `cancelado` | Un administrador (CU24) | `cancelarPedidoAdmin` |
 
+- **Los tres pasos del comercio** (`controllers/comercio.controller.js`) comparten un solo ayudante,
+  `atenderPedido`: abre una transacción, bloquea el pedido con `FOR UPDATE`, comprueba que sea de
+  este comercio (`403`, el comercio sale siempre de `req.comercioId`) y que esté justo en el estado
+  de donde sale el paso (`409` si no: preparar sin haber aceptado, aceptar dos veces, marcarlo listo
+  sin haber empezado), lo mueve con `cambiarEstadoPedido` (que lo audita) y, después del commit,
+  emite por el socket y avisa. Contestan `{ mensaje, pedidoId, estado }` con el estado al que
+  llegaron. Solo bloquean el pedido, así que no se cruzan con cancelar (que bloquea pago → pedido) ni
+  con asignar. **No hay rechazar**: el comercio solo acepta; si no quiere atender un pedido, el
+  cliente lo cancela dentro de su plazo o lo cancela un administrador.
 - **Las reglas viven en un solo lugar:** `TRANSICIONES_PEDIDO` en
   `services/pedido.service.js`. `cambiarEstadoPedido` lee el estado con `FOR UPDATE`, valida
   la transición y contesta `409` si no es legal. Asignar y entregar no pasan por ahí
@@ -1289,10 +1311,12 @@ y desde cualquier estado no terminal -> cancelado
   en dos casos:
   - **Esperando el pago** (`pago_espera`), sin límite de tiempo. Sin esto, un pedido que nunca se
     paga dejaba su stock reservado para siempre.
-  - **En preparación, durante los primeros minutos** (29/11), si ninguna repartidora lo tomó y el
-    comercio no lo marcó listo. La ventana es `pedidos.cancelable_hasta`, una foto fija que pone
-    `cambiarEstadoPedido` cuando el pedido entra a `en_preparacion`: por ahí pasan el pago aprobado
-    y la confirmación en efectivo, así que ese único lugar cubre los dos caminos. Dura
+  - **Ya en manos del comercio (`por_aceptar`, `aceptado` o `en_preparacion`), durante los
+    primeros minutos** (29/11), si ninguna repartidora lo tomó y el comercio no lo marcó listo. La
+    ventana es `pedidos.cancelable_hasta`, una foto fija que pone `cambiarEstadoPedido` cuando el
+    pedido le llega al comercio (`por_aceptar`): por ahí pasan el pago aprobado y la confirmación en
+    efectivo, así que ese único lugar cubre los dos caminos. Aceptarlo o empezar a prepararlo **no
+    la renueva**: el plazo corre desde que el pedido llega, haga lo que haga el comercio. Dura
     `CANCELACION_MINUTOS` minutos (5 por defecto; un entero mayor que 0, si no vale 5). Es un
     `DATETIME` y se compara siempre con `NOW()` dentro del SQL, así que no depende del reloj ni de
     la zona horaria del backend. Los pedidos de antes de la migración quedan en `NULL`: no tienen
@@ -1309,9 +1333,9 @@ y desde cualquier estado no terminal -> cancelado
   sea desde que se pagó o se confirmó en efectivo: uno cancelado mientras esperaba el pago, para él
   nunca existió.
 - **Cuándo da `409`**, siempre con la salida del reclamo: "Un repartidor ya tomó tu pedido" (está en
-  camino), "El comercio ya terminó de prepararlo" (preparado), "Pasaron los N minutos para
-  cancelarlo y el comercio ya lo está preparando" (venció la ventana, o el pedido no tiene) y un
-  pedido ya entregado o cancelado. Otro cliente recibe `403`, como siempre.
+  camino), "El comercio ya terminó de prepararlo" (preparado), "Pasaron los N minutos que tenías
+  para cancelarlo" (venció la ventana, o el pedido no tiene) y un pedido ya entregado o cancelado.
+  Otro cliente recibe `403`, como siempre.
 - **Orden de locks y carreras.** Primero el pago (`bloquearPagoDelPedido`) y después el pedido con
   `FOR UPDATE`, que ahora se lee con `repartidor_id` y `cancelable_hasta >= NOW()`: el orden del
   proyecto (repartidores → pagos → pedidos → productos), sin repartidora que bloquear porque, si la
@@ -1323,6 +1347,14 @@ y desde cualquier estado no terminal -> cancelado
 - Para una base que ya tiene datos: `scripts/migraciones/20261129_cancelacion.sql`, que agrega
   `pedidos.cancelable_hasta`. Sin ella dan `500` confirmar con efectivo, aprobar un pago (los dos
   abren la ventana), el detalle de un pedido y repetirlo o cancelarlo.
+- **Los estados `por_aceptar` y `aceptado`** (30/11) los agrega `scripts/migraciones/20261130_aceptar_pedido.sql`,
+  un `MODIFY COLUMN` del ENUM de `pedidos.estado` que solo agrega valores: no mueve datos, los pedidos que
+  ya estaban en `en_preparacion` siguen su curso como antes, y se puede correr más de una vez. **Correrla
+  antes de reiniciar el backend**: XAMPP no usa el modo estricto, así que sin ella MariaDB no da error al
+  guardar un estado que el ENUM no conoce, guarda el estado vacío y el pedido queda trabado. Por eso el
+  backend **no arranca** si le falta (`estadosQueFaltanEnLaBase` en `services/esquema.service.js`, que
+  `src/index.js` llama antes de escuchar) y el mensaje dice qué archivo correr. Si no puede preguntarle a
+  la base (está apagada), arranca igual y avisa.
 
 ### Perfiles — semana 3 (CU11, CU12, CU18)
 
@@ -1403,15 +1435,15 @@ en la sección "Horarios" de `prueba-flujos.js`. Los casos a mano están en `pos
 | `GET` | `/api/pedidos` | Cliente | Historial propio. Filtros: `estado`, `desde`, `hasta` (AAAA-MM-DD), `pagina`, `limite`. Cada pedido trae `calificado` |
 | `GET` | `/api/pedidos/:id` | Cliente | Detalle: ítems, comercio, pago, repartidor y, si va en camino, el código de entrega. Trae `calificacion` (`null` si no lo calificó), `se_puede_calificar`, `se_puede_cancelar` y `segundos_para_cancelar` |
 | `POST` | `/api/pedidos/:id/repetir` | Cliente | Vuelve a cargar en el carrito los productos de un pedido anterior |
-| `PATCH` | `/api/pedidos/:id/cancelar` | Cliente | Cancela su pedido: esperando el pago, o en preparación durante los primeros minutos si ninguna repartidora lo tomó. Body opcional: `{ motivo }`. Trae `reembolso_manual` |
+| `PATCH` | `/api/pedidos/:id/cancelar` | Cliente | Cancela su pedido: esperando el pago, o ya en manos del comercio (por aceptar, aceptado o en preparación) durante los primeros minutos si ninguna repartidora lo tomó. Body opcional: `{ motivo }`. Trae `reembolso_manual` |
 | `GET` | `/api/comercio/ventas` | Comercio | Pedidos pagados del comercio + `resumen` (cantidad, entregados, cancelados, en curso, total vendido, ticket promedio). Mismos filtros |
 | `GET` | `/api/comercio/ventas/:id` | Comercio | Detalle de una venta propia |
 
-- **El detalle dice si se puede cancelar.** `se_puede_cancelar` es verdadero esperando el pago, o en
-  preparación sin repartidora y con tiempo todavía. `segundos_para_cancelar` son los que quedan,
-  calculados con el `NOW()` de la base: el front cuenta hacia atrás desde ese número y no con el reloj
-  del navegador, que puede estar corrido. Vale `null` si el pedido no está en preparación o no tiene
-  ventana (los de antes de la cancelación). Las reglas completas están en
+- **El detalle dice si se puede cancelar.** `se_puede_cancelar` es verdadero esperando el pago, o ya
+  en manos del comercio (`por_aceptar`, `aceptado` o `en_preparacion`) sin repartidora y con tiempo
+  todavía. `segundos_para_cancelar` son los que quedan, calculados con el `NOW()` de la base: el front
+  cuenta hacia atrás desde ese número y no con el reloj del navegador, que puede estar corrido. Vale
+  `null` si el pedido no está en manos del comercio o no tiene ventana (los de antes de la cancelación). Las reglas completas están en
   [Ciclo de vida del pedido](#ciclo-de-vida-del-pedido--semana-7).
 - **Repetir suma, no reemplaza**: lo que el cliente ya tenía en el carrito se queda. Usa los
   precios de hoy (el carrito no guarda precio) e informa el anterior y el actual. Un
@@ -1420,8 +1452,13 @@ en la sección "Horarios" de `prueba-flujos.js`. Los casos a mano están en `pos
   puede agregar nada, `409` y el carrito queda como estaba. No crea el pedido: el cliente
   revisa el carrito y confirma como siempre.
 - **Un pedido sin pagar no es una venta**: `/comercio/ventas` excluye `pago_espera`, que es
-  además el momento en que el comercio todavía no se enteró de que el pedido existe. Con
-  `?estado=en_preparacion` es la bandeja de pedidos que el comercio tiene que preparar.
+  además el momento en que el comercio todavía no se enteró de que el pedido existe. Es también su
+  bandeja de trabajo: `?estado=por_aceptar` son los pedidos nuevos, que tiene que aceptar, y
+  `?estado=aceptado` o `?estado=en_preparacion` los que tiene que preparar (`PATCH
+  /api/comercios/pedidos/:id/aceptar`, `/preparar` y `/subir`: ver
+  [Ciclo de vida del pedido](#ciclo-de-vida-del-pedido--semana-7)). `resumen.en_curso` cuenta los
+  que el comercio tiene entre manos (`por_aceptar`, `aceptado`, `en_preparacion` y `preparado`) más los
+  que van en camino.
 - El `resumen` se calcula sobre el filtro completo, no sobre la página.
 - `hasta` es inclusivo: "hasta el 31" incluye todo el día 31. Una fecha que no existe
   (`2026-02-31`) da `400`, no un resultado corrido a marzo.

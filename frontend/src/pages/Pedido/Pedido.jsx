@@ -19,7 +19,14 @@ import { useAvisos } from '../../context/avisos'
 import { useCarrito } from '../../context/carrito'
 import { useCarga } from '../../hooks/useCarga'
 import { useCuentaRegresiva } from '../../hooks/useCuentaRegresiva'
-import { ESTADOS_PEDIDO, ESTADOS_TERMINALES, METODOS_PAGO, RECORRIDO_PEDIDO, VEHICULOS } from '../../utils/estados'
+import {
+  ESTADOS_CON_PLAZO_PARA_CANCELAR,
+  ESTADOS_PEDIDO,
+  ESTADOS_TERMINALES,
+  METODOS_PAGO,
+  RECORRIDO_PEDIDO,
+  VEHICULOS,
+} from '../../utils/estados'
 import {
   formatearCuentaRegresiva,
   formatearDistancia,
@@ -32,7 +39,15 @@ import { urlImagen } from '../../utils/imagenes'
 import './Pedido.css'
 
 // Estados en los que el endpoint de seguimiento tiene algo para mostrar en el mapa
-const CON_SEGUIMIENTO = ['en_preparacion', 'preparado', 'en_camino', 'entregado']
+const CON_SEGUIMIENTO = ['por_aceptar', 'aceptado', 'en_preparacion', 'preparado', 'en_camino', 'entregado']
+
+// Lo que se agrega al aviso de "pagás en efectivo", según cómo va el pedido en el comercio
+const AVISO_EFECTIVO = {
+  por_aceptar: ' Falta que el comercio lo acepte.',
+  aceptado: ' El comercio lo aceptó y va a empezar a prepararlo.',
+  en_preparacion: ' El comercio ya lo está preparando.',
+  preparado: ' El comercio ya lo tiene listo.',
+}
 
 const TEXTO_VUELTA_DE_PAGO = {
   approved: 'MercadoPago aprobó el pago. Estamos esperando la confirmación: el estado se actualiza solo.',
@@ -180,7 +195,7 @@ export default function Pedido() {
 
       avisar(
         aprobado
-          ? '¡Pago aprobado! El comercio ya puede preparar tu pedido.'
+          ? '¡Pago aprobado! El pedido ya le llegó al comercio: falta que lo acepte.'
           : 'El pago fue rechazado: el pedido se canceló y el stock volvió al comercio.',
         aprobado ? 'exito' : 'error'
       )
@@ -292,8 +307,8 @@ export default function Pedido() {
           <section className="pedido-card pedido-accion">
             <h2>Falta el pago</h2>
             <p>
-              Pagá {formatearPrecio(pedido.total_a_pagar)} con {medioOnline} para que {pedido.comercio} empiece
-              a preparar tu pedido. Hasta que lo pagues, el stock queda reservado para vos.
+              Pagá {formatearPrecio(pedido.total_a_pagar)} con {medioOnline} para que {pedido.comercio} reciba
+              tu pedido y lo empiece a preparar. Hasta que lo pagues, el stock queda reservado para vos.
             </p>
 
             <MensajeError error={pago.error} />
@@ -326,10 +341,11 @@ export default function Pedido() {
           </section>
         )}
 
-        {/* Ya pagado (o en efectivo) y en preparación: el cliente todavía se puede arrepentir mientras
-            ninguna repartidora lo tome. La cuenta sale de los segundos que da el backend; al llegar a 0
-            la tarjeta desaparece, y si una repartidora lo toma, se_puede_cancelar pasa a false */}
-        {estado === 'en_preparacion' && pedido.se_puede_cancelar && segundosParaCancelar > 0 && (
+        {/* Ya pagado (o en efectivo) y en manos del comercio (por aceptar, aceptado o en preparación): el
+            cliente todavía se puede arrepentir mientras ninguna repartidora lo tome. La cuenta sale de los
+            segundos que da el backend y corre desde que el pedido le llegó al comercio; al llegar a 0 la
+            tarjeta desaparece, y si una repartidora lo toma, se_puede_cancelar pasa a false */}
+        {ESTADOS_CON_PLAZO_PARA_CANCELAR.includes(estado) && pedido.se_puede_cancelar && segundosParaCancelar > 0 && (
           <section className="pedido-card pedido-accion pedido-arrepentimiento">
             <h2><Timer size={20} /> ¿Te arrepentiste?</h2>
             <p>
@@ -350,7 +366,7 @@ export default function Pedido() {
             <h2><Banknote size={20} /> Pagás en efectivo</h2>
             <p>
               Pagale {formatearPrecio(pedido.total_a_pagar)} al repartidor cuando te entregue el pedido.
-              {pedido.estado === 'en_camino' ? '' : ' El comercio ya lo está preparando.'}
+              {AVISO_EFECTIVO[estado] ?? ''}
             </p>
           </section>
         )}

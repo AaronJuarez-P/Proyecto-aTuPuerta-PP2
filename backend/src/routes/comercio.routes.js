@@ -4,6 +4,8 @@ const {
     listarComercios,
     obtenerComercio,
     listarProductosDeComercio,
+    aceptarPedido,
+    prepararPedido,
     subirPedido,
     obtenerPerfilComercio,
     actualizarPerfilComercio,
@@ -27,7 +29,10 @@ router.get('/comercios', listarComercios);
 router.get('/comercios/:id', obtenerComercio);
 router.get('/comercios/:id/productos', listarProductosDeComercio);
 
-// Semana 7 - El comercio confirma que un pedido propio fue preparado
+// El comercio atiende un pedido propio en tres pasos: lo acepta, empieza a prepararlo y lo marca
+// listo (semana 7; aceptar y preparar, 30/11)
+router.patch('/comercios/pedidos/:id/aceptar', soloComercio, aceptarPedido);
+router.patch('/comercios/pedidos/:id/preparar', soloComercio, prepararPedido);
 router.patch('/comercios/pedidos/:id/subir', soloComercio, subirPedido);
 
 // Lo del comercio autenticado va en singular, /comercio/..., igual que /repartidor/...

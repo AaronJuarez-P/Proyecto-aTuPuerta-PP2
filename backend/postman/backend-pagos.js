@@ -3,8 +3,9 @@
 //Cubre CU07 (realizar pago): registro del intento de pago, integración con MercadoPago,
 //persistencia en `pagos` y actualización automática del estado del pedido.
 //
-//Entregable de la semana: **un pedido pagado pasa de `pago_espera` a `en_preparacion`;
-//un pago rechazado queda registrado con motivo.**
+//Entregable de la semana: **un pedido pagado pasa de `pago_espera` a `por_aceptar` (le llega al comercio,
+//que lo tiene que aceptar y preparar; hasta el 29/11 pasaba directo a `en_preparacion`); un pago rechazado
+//queda registrado con motivo.**
 //
 //Base URL local: `http://localhost:4000/api`
 //
@@ -165,7 +166,7 @@
 //```sql
 //SELECT p.estado AS pedido, pg.estado AS pago, pg.fecha_pago
 //  FROM pedidos p JOIN pagos pg ON pg.pedido_id = p.id WHERE p.id = 3;
-//-- en_preparacion | aprobado | 2026-09-09 17:50:29     <- ESTE ES EL ENTREGABLE
+//-- por_aceptar | aprobado | 2026-09-09 17:50:29     <- ESTE ES EL ENTREGABLE
 //
 //SELECT stock FROM productos WHERE id = 1;
 //-- igual que antes de pagar: aprobar NO toca el stock, ya se había descontado
@@ -232,7 +233,7 @@
 //**Request:** `POST /api/pedidos/3/pagar`
 //**Respuesta esperada:** `409 Conflict`
 //```json
-//{ "datos": { "mensaje": "El pedido está en estado \"en_preparacion\" y ya no se puede pagar" } }
+//{ "datos": { "mensaje": "El pedido está en estado \"por_aceptar\" y ya no se puede pagar" } }
 //```
 //
 //### Caso 12 — Resultado inválido
@@ -259,7 +260,7 @@
 //      "motivo_rechazo": null, "fecha_pago": "2026-09-09T20:50:29.000Z"
 //    },
 //    "pedido": {
-//      "id": 3, "estado": "en_preparacion", "metodo_pago": "mercadopago",
+//      "id": 3, "estado": "por_aceptar", "metodo_pago": "mercadopago",
 //      "total": 9000, "costo_envio": 612, "total_a_pagar": 9612
 //    }
 //  }
@@ -341,10 +342,10 @@
 //
 //## Efectivo
 //
-//### Caso 20 — Confirmar en efectivo: el pedido sale directo a preparación
+//### Caso 20 — Confirmar en efectivo: el pedido le llega directo al comercio
 //**Precondición:** un producto en el carrito de María.
 //**Request:** `POST /api/carrito/confirmar` → `{ "metodo_pago": "efectivo" }`
-//**Respuesta esperada:** `201 Created`, con `"metodo_pago": "efectivo"`, `"estado": "en_preparacion"` y
+//**Respuesta esperada:** `201 Created`, con `"metodo_pago": "efectivo"`, `"estado": "por_aceptar"` y
 //el mensaje `"Pedido confirmado: se paga en efectivo al recibirlo"`.
 //**Verificación en base:**
 //```sql
@@ -352,9 +353,11 @@
 //-- efectivo | pendiente | 2712.00        <- lo que hay que cobrar al entregar
 //SELECT detalle FROM auditoria_pedidos WHERE pedido_id = 7 ORDER BY id;
 //-- Pedido creado en pago_espera
-//-- pago_espera -> en_preparacion: se paga en efectivo al recibirlo
+//-- pago_espera -> por_aceptar: se paga en efectivo al recibirlo
 //```
-//El comercio y los repartidores reciben el aviso en ese momento ("Se paga en efectivo al recibirlo").
+//El cliente y el comercio reciben el aviso en ese momento (al comercio le dice "aceptalo para empezar a
+//prepararlo. Se paga en efectivo al recibirlo"). Los repartidores no: se enteran recién cuando el comercio lo
+//acepta y empieza a prepararlo (Caso 22b).
 //
 //### Caso 21 — Un pedido en efectivo no se paga online
 //**Request:** `POST /api/pedidos/7/pagar`
@@ -366,12 +369,23 @@
 //### Caso 22 — El cliente todavía lo puede cancelar (sin cancelarlo)
 //**Request:** `GET /api/pedidos/7`
 //**Respuesta esperada:** `"se_puede_cancelar": true` y `"segundos_para_cancelar"` de unos 300: un pedido en
-//efectivo recién confirmado está en sus primeros minutos de preparación. **No lo canceles acá**: los casos
-//que siguen lo toman y lo entregan. La cancelación del cliente tiene su propia sección más abajo
-//("Cancelar un pedido en los primeros minutos").
+//efectivo recién confirmado está en sus primeros minutos desde que le llegó al comercio. **No lo canceles
+//acá**: los casos que siguen lo toman y lo entregan. La cancelación del cliente tiene su propia sección más
+//abajo ("Cancelar un pedido en los primeros minutos").
+//
+//### Caso 22b — El comercio lo acepta y empieza a prepararlo (30/11)
+//**Precondición:** el pedido 7 (Caso 20), por aceptar. Token de la librería.
+//**Request:** `PATCH /api/comercios/pedidos/7/aceptar` → `200 OK`, `"estado": "aceptado"`.
+//**Request:** `PATCH /api/comercios/pedidos/7/preparar` → `200 OK`, `"estado": "en_preparacion"`.
+//Hasta acá ninguna repartidora lo ve: `GET /api/pedido/listar` (Lucía) no trae el 7 y
+//`PATCH /api/pedido/asignar/7` da `409` (`El pedido está en estado "por_aceptar" y no se puede asignar`). Al
+//empezar a preparar, los repartidores reciben el aviso "Nuevo pedido disponible… Se cobra en efectivo." y el
+//pedido aparece en su lista. Los pasos fuera de orden dan `409`: preparar sin haber aceptado, aceptar dos
+//veces, marcarlo listo (`/subir`) sin haber empezado a prepararlo. **Los casos que siguen dan por hecho este
+//paso en cada pedido en efectivo, antes de que Lucía lo tome o de que la librería lo marque listo.**
 //
 //### Caso 23 — El repartidor ve cuánto cobrar
-//**Precondición:** token de Lucía, en servicio.
+//**Precondición:** token de Lucía, en servicio, y el pedido 7 ya en preparación (Caso 22b).
 //**Request:** `GET /api/pedido/listar`
 //**Respuesta esperada:** el pedido 7 viene con `"metodo_pago": "efectivo"` y `"total_a_pagar": 2712`.
 //`PATCH /api/pedido/asignar/7` y `GET /api/repartidor/entregas` traen los mismos campos.
@@ -451,7 +465,7 @@
 //```
 //
 //### Caso 30 — El repartidor la ve antes de tomar el pedido, y la cobra al entregar
-//**Precondición:** token de Lucía, en servicio.
+//**Precondición:** token de Lucía, en servicio, y el pedido 10 ya aceptado y en preparación por la librería (Caso 22b).
 //**Request:** `GET /api/pedido/listar`
 //**Respuesta esperada:** el pedido 10 viene con `"propina": 300` y `"total_a_pagar": 3012`.
 //`PATCH /api/pedido/asignar/10` y el `en_curso` de `GET /api/repartidor/entregas` traen lo mismo.
@@ -473,23 +487,24 @@
 //# Cancelar un pedido en los primeros minutos (29/11)
 //
 //El cliente cancela su pedido en dos casos: **esperando el pago** (sin límite de tiempo, como siempre) y
-//**en preparación, durante los primeros minutos** (`CANCELACION_MINUTOS`, 5 por defecto), mientras ninguna
-//repartidora lo tome y el comercio no lo marque listo. La ventana es `pedidos.cancelable_hasta`: la pone el
-//backend cuando el pedido entra a `en_preparacion`, tanto con el pago aprobado como en efectivo. Los pedidos
-//de antes de la migración no tienen ventana (`NULL`).
+//**ya en manos del comercio (por aceptar, aceptado o en preparación), durante los primeros minutos**
+//(`CANCELACION_MINUTOS`, 5 por defecto), mientras ninguna repartidora lo tome y el comercio no lo marque
+//listo. La ventana es `pedidos.cancelable_hasta`: la pone el backend cuando el pedido le llega al comercio
+//(`por_aceptar`), tanto con el pago aprobado como en efectivo; aceptarlo o empezar a prepararlo no la renueva.
+//Los pedidos de antes de la migración no tienen ventana (`NULL`).
 //
 //`GET /api/pedidos/:id` lo dice: `se_puede_cancelar` y `segundos_para_cancelar` (los que quedan, calculados
-//por la base; `null` si el pedido no está en preparación o no tiene ventana).
+//por la base; `null` si el pedido no está en manos del comercio o no tiene ventana).
 //
 //### Caso 33 — Pagado online: se cancela y la devolución es manual
 //**Precondición:** un pedido de María pagado y aprobado (Casos 1 y 7), por ejemplo el 12.
-//**Request:** `GET /api/pedidos/12` → `"estado": "en_preparacion"`, `"se_puede_cancelar": true` y
+//**Request:** `GET /api/pedidos/12` → `"estado": "por_aceptar"`, `"se_puede_cancelar": true` y
 //`"segundos_para_cancelar"` entre 1 y 300.
 //**Request:** `PATCH /api/pedidos/12/cancelar` (token de María)
 //**Respuesta esperada:** `200 OK`
 //```json
 //{ "mensaje": "Pedido cancelado. Te vamos a devolver $2712: lo gestiona el equipo de ATuPuerta",
-//  "pedido": { "id": 12, "estado": "cancelado", "estado_anterior": "en_preparacion" },
+//  "pedido": { "id": 12, "estado": "cancelado", "estado_anterior": "por_aceptar" },
 //  "reembolso_manual": true }
 //```
 //**Verificación en base:**
@@ -524,13 +539,15 @@
 //`"reembolso_manual": false`. La librería no recibe ningún aviso: para ella el pedido nunca existió.
 //
 //### Caso 36 — Ya lo tomó una repartidora
-//**Precondición:** un pedido en efectivo (Caso 20) y Lucía lo tomó (`PATCH /api/pedido/asignar/15`).
+//**Precondición:** un pedido en efectivo (Caso 20), que la librería aceptó y empezó a preparar (Caso 22b), y
+//Lucía lo tomó (`PATCH /api/pedido/asignar/15`).
 //**Request:** `PATCH /api/pedidos/15/cancelar`
 //**Respuesta esperada:** `409 Conflict` → `"Un repartidor ya tomó tu pedido: para cancelarlo, hacé un reclamo"`.
 //`GET /api/pedidos/15` ya no ofrece cancelar (`"se_puede_cancelar": false`).
 //
 //### Caso 37 — Ya lo dejó listo el comercio
-//**Precondición:** un pedido en efectivo (Caso 20) y la librería lo marcó listo (`PATCH /api/comercios/pedidos/16/subir`).
+//**Precondición:** un pedido en efectivo (Caso 20) que la librería aceptó, empezó a preparar (Caso 22b) y marcó
+//listo (`PATCH /api/comercios/pedidos/16/subir`).
 //**Request:** `PATCH /api/pedidos/16/cancelar`
 //**Respuesta esperada:** `409 Conflict` → `El pedido está en estado "preparado". El comercio ya terminó de prepararlo, así que ya no se cancela desde acá: hacé un reclamo`.
 //
@@ -542,8 +559,8 @@
 //```
 //**Request:** `GET /api/pedidos/17` → `"se_puede_cancelar": false` y `"segundos_para_cancelar": 0`.
 //**Request:** `PATCH /api/pedidos/17/cancelar`
-//**Respuesta esperada:** `409 Conflict` → `"Pasaron los 5 minutos para cancelarlo y el comercio ya lo está preparando. Si tenés un problema, hacé un reclamo"`.
-//El pedido sigue en `en_preparacion` y el stock no cambia. Con `CANCELACION_MINUTOS=10` en el `.env` (y el
+//**Respuesta esperada:** `409 Conflict` → `"Pasaron los 5 minutos que tenías para cancelarlo, así que ya no se cancela desde acá. Si tenés un problema, hacé un reclamo"`.
+//El pedido sigue en `por_aceptar` y el stock no cambia. Con `CANCELACION_MINUTOS=10` en el `.env` (y el
 //backend reiniciado), la ventana de los pedidos nuevos es de 10 minutos y el mensaje dice "Pasaron los 10 minutos".
 //
 //### Caso 39 — Un pedido de antes de la cancelación no tiene ventana
@@ -553,13 +570,24 @@
 //da `"se_puede_cancelar": false` y `"segundos_para_cancelar": null`. Sigue en `en_preparacion`.
 //
 //### Caso 40 — Cancelar justo cuando una repartidora lo toma (a mano, con dos pestañas)
-//**Precondición:** un pedido en efectivo recién confirmado (Caso 20), Lucía en servicio.
+//**Precondición:** un pedido en efectivo (Caso 20) que la librería ya aceptó y empezó a preparar (Caso 22b),
+//Lucía en servicio. (Antes de eso Lucía no lo ve y tomarlo da siempre `409`.)
 //Mandar `PATCH /api/pedidos/18/cancelar` (María) y `PATCH /api/pedido/asignar/18` (Lucía) casi a la vez
 //(por ejemplo con dos pestañas de Postman o con `Promise.all` en la consola del navegador).
 //**Respuesta esperada:** **una sola** da `200 OK` y la otra `409`, nunca `500`. Si gana la cancelación: el pedido
 //queda `cancelado`, sin repartidora, Lucía sigue disponible y el stock vuelve. Si gana Lucía: el pedido
 //queda `en_camino` y la cancelación dio `409`. `prueba-flujos.js` hace esto cuatro veces en su sección
 //"Cancelación del cliente".
+//
+//### Caso 41 — Cancelar estando aceptado, y cancelar justo cuando el comercio lo acepta (30/11)
+//**Precondición:** un pedido en efectivo recién confirmado (Caso 20), con sesión de María y de la librería.
+//**Request:** `PATCH /api/comercios/pedidos/19/aceptar` (librería) y después `PATCH /api/pedidos/19/cancelar` (María).
+//**Respuesta esperada:** `200 OK` con `"estado_anterior": "aceptado"` y `"reembolso_manual": false`: aceptado también
+//se cancela dentro del plazo. La librería recibe "no lo prepares", y desde ahí `PATCH .../19/preparar` da `409`.
+//**A la vez:** mandar `PATCH /api/comercios/pedidos/20/aceptar` y `PATCH /api/pedidos/20/cancelar` casi juntos. Nunca
+//da `500`: cancelar termina siempre en `200` y aceptar da `200` si llegó primero o `409` si ya estaba cancelado. El
+//pedido queda `cancelado` y el stock vuelve. `prueba-flujos.js` lo hace tres veces en su sección "El comercio
+//acepta y prepara (30/11)".
 //
 //---
 //---

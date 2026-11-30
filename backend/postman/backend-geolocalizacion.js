@@ -162,12 +162,19 @@
 //```json
 //{ "pedido_id": 4, "resultado": "approved" }
 //```
-//**Respuesta esperada:** `200 OK`. El pedido 4 queda en `en_preparacion`.
+//**Respuesta esperada:** `200 OK`. El pedido 4 queda en `por_aceptar`: le llegó a la librería, que todavía
+//lo tiene que aceptar y preparar (Caso 2b). Hasta entonces Lucía no lo ve.
 //
 //> Ojo: `resultado` va en inglés (`approved` / `rejected`), no en castellano.
 //
+//### Caso 2b — La librería lo acepta y empieza a prepararlo (30/11)
+//**Precondición:** token de la librería.
+//**Request 1:** `PATCH /api/comercios/pedidos/4/aceptar` → `200`, `"estado": "aceptado"`
+//**Request 2:** `PATCH /api/comercios/pedidos/4/preparar` → `200`, `"estado": "en_preparacion"`
+//**Respuesta esperada:** recién ahora el pedido 4 aparece en la lista de Lucía y lo puede tomar (Caso 3).
+//
 //### Caso 3 — Lucía se pone disponible y toma el pedido
-//**Precondición:** token de Lucía.
+//**Precondición:** token de Lucía, y el pedido 4 ya en preparación (Caso 2b).
 //**Request 1:** `PATCH /api/repartidor/disponibilidad` → `{ "disponible": true }` → `200`
 //**Request 2:** `PATCH /api/pedido/asignar/4`
 //**Respuesta esperada:** `200 OK`

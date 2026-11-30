@@ -363,13 +363,15 @@
 //ESTADO -> entregado  |  seguimiento_activo: false  |  Tu pedido fue entregado.
 //```
 //
-//Los otros tres puntos que emiten estado, para probar con el pedido 2 y el token de María:
+//Los otros puntos que emiten estado, para probar con el pedido 2 (María lo paga, la librería lo atiende):
 //
 //| Acción | Evento |
 //|---|---|
-//| `POST /api/pagos/simular` con `{ "pedido_id": 2, "resultado": "approved" }` | `en_preparacion` |
-//| `POST /api/pagos/simular` con `{ "pedido_id": 2, "resultado": "rejected" }` | `cancelado` |
-//| `PATCH /api/pedido/asignar/2` con el token de un repartidor libre | `en_camino` |
+//| `POST /api/pagos/simular` con `{ "pedido_id": 2, "resultado": "approved" }` (María) | `por_aceptar` |
+//| `POST /api/pagos/simular` con `{ "pedido_id": 2, "resultado": "rejected" }` (María) | `cancelado` |
+//| `PATCH /api/comercios/pedidos/2/aceptar` con el token de la librería | `aceptado` |
+//| `PATCH /api/comercios/pedidos/2/preparar` con el token de la librería | `en_preparacion` |
+//| `PATCH /api/pedido/asignar/2` con el token de un repartidor libre, con el pedido ya en preparación | `en_camino` |
 //
 //> **El evento de `en_camino` no lleva el código de entrega**, aunque la asignación lo
 //> genere. En la sala del pedido están el cliente **y** el repartidor, así que el mismo
@@ -428,7 +430,7 @@
 //## Qué NO entra en esta semana
 //
 //- **La máquina de estados** (validar que de `pago_espera` solo se pueda ir a
-//  `en_preparacion` o `cancelado`) era el entregable pendiente de la semana 7. Quedó hecha
+//  `por_aceptar` o `cancelado`) era el entregable pendiente de la semana 7. Quedó hecha
 //  junto con las semanas 11 a 14: ver `TRANSICIONES_PEDIDO` en `services/pedido.service.js`.
 //  Esta semana toca los tres lugares donde el pedido cambia de estado, pero solo para
 //  avisar, no para validar.

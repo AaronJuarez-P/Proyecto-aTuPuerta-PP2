@@ -42,6 +42,8 @@ const DISTANCIA_MINIMA_KM = 0.05;
 // texto en estado_actualizado.
 const MENSAJES_POR_ESTADO = {
     pago_espera:     "Todavía no pagaste este pedido.",
+    por_aceptar:     "Esperando que el comercio acepte tu pedido.",
+    aceptado:        "El comercio aceptó tu pedido y en breve empieza a prepararlo.",
     en_preparacion:  "El comercio está preparando tu pedido.",
     preparado:       "Tu pedido está listo y espera a un repartidor.",
     en_camino:       "Tu pedido está en camino.",
@@ -345,7 +347,7 @@ const armarSeguimiento = async (pool, pedido) => {
         mensaje: mensajeDeEstado(pedido.estado)
     };
 
-    // En pago_espera, en_preparacion, preparado y cancelado no hay nadie moviendose y no tiene
+    // En pago_espera, por_aceptar, aceptado, en_preparacion, preparado y cancelado no hay nadie moviendose y no tiene
     // sentido leer el historico. En entregado si: la ultima posicion registrada es el
     // punto donde se entrego, y es lo que cierra el recorrido en el mapa.
     if (!activo && pedido.estado !== 'entregado') {

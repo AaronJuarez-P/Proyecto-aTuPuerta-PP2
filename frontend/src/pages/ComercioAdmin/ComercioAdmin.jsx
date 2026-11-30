@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { Check, Motorbike, Package, ReceiptText, ShoppingBasket } from 'lucide-react'
-import { listarVentas, marcarPreparado, obtenerPerfilComercio, obtenerVenta } from '../../api/comercio'
+import { Inbox, Motorbike, Package, ReceiptText, ShoppingBasket } from 'lucide-react'
+import { listarVentas, obtenerPerfilComercio, obtenerVenta } from '../../api/comercio'
+import AccionPedidoComercio from '../../components/AccionPedidoComercio/AccionPedidoComercio'
 import { Cargando, EstadoBadge, EstadoVacio, MensajeError, Paginacion } from '../../components/Comunes/Comunes'
 import { Estrellas } from '../../components/Estrellas/Estrellas'
-import { useAvisos } from '../../context/avisos'
 import { useSesion } from '../../context/sesion'
 import { useCarga } from '../../hooks/useCarga'
 import { ESTADOS_PEDIDO } from '../../utils/estados'
@@ -16,28 +16,42 @@ import './ComercioAdmin.css'
 const ACTUALIZAR_CADA_MS = 30000
 
 // Lo que el backend considera una venta: un pedido sin pagar todavía no lo es
-const ESTADOS_VENTA = ['en_preparacion', 'preparado', 'en_camino', 'entregado', 'cancelado']
+const ESTADOS_VENTA = ['por_aceptar', 'aceptado', 'en_preparacion', 'preparado', 'en_camino', 'entregado', 'cancelado']
+
+// El comercio atiende cada pedido en tres pasos (ver AccionPedidoComercio), y tiene dos bandejas
+// de trabajo: los nuevos, que tiene que aceptar, y los que ya aceptó, que tiene que preparar
+const ESTADOS_NUEVOS = ['por_aceptar']
+const ESTADOS_A_PREPARAR = ['aceptado', 'en_preparacion']
 
 const PESTANAS = [
+  { clave: 'nuevos', texto: 'Nuevos' },
   { clave: 'preparar', texto: 'Para preparar' },
   { clave: 'en-curso', texto: 'En curso' },
   { clave: 'ventas', texto: 'Ventas' },
 ]
 
+// Los pedidos en esos estados, con sus productos (el listado de ventas no los trae). Los más viejos
+// primero: se atienden en el orden en que llegaron.
+async function cargarBandeja(estados) {
+  const listas = await Promise.all(estados.map((estado) => listarVentas({ estado, limite: 50 })))
+  const detalles = await Promise.all(
+    listas.flatMap((lista) => lista.ventas).map((venta) => obtenerVenta(venta.id).then((datos) => datos.venta))
+  )
+
+  return detalles.sort((a, b) => a.id - b.id)
+}
+
 export default function ComercioAdmin() {
   const { usuario } = useSesion()
   const [parametros, setParametros] = useSearchParams()
-  const pestana = PESTANAS.some((p) => p.clave === parametros.get('ver')) ? parametros.get('ver') : 'preparar'
+  const pestana = PESTANAS.some((p) => p.clave === parametros.get('ver')) ? parametros.get('ver') : 'nuevos'
 
-  // La bandeja se carga acá y no en su pestaña: el contador de la pestaña la necesita
-  const bandeja = useCarga(async () => {
-    const { ventas } = await listarVentas({ estado: 'en_preparacion', limite: 50 })
-    const detalles = await Promise.all(ventas.map((venta) => obtenerVenta(venta.id).then((datos) => datos.venta)))
-    // Los más viejos primero: se preparan en el orden en que se pagaron
-    return detalles.reverse()
-  }, [])
+  // Las bandejas se cargan acá y no en su pestaña: el contador de la pestaña las necesita
+  const nuevos = useCarga(() => cargarBandeja(ESTADOS_NUEVOS), [])
+  const aPreparar = useCarga(() => cargarBandeja(ESTADOS_A_PREPARAR), [])
 
-  const { recargar: recargarBandeja } = bandeja
+  const { recargar: recargarNuevos } = nuevos
+  const { recargar: recargarAPreparar } = aPreparar
 
   // El promedio y cuántas calificaciones le dejaron los clientes: sale del perfil del comercio.
   // Si no se puede cargar, la tarjeta no aparece: no es lo que viene a hacer a este panel.
@@ -45,11 +59,21 @@ export default function ComercioAdmin() {
   const comercio = perfil.datos?.comercio
 
   useEffect(() => {
-    const intervalo = setInterval(recargarBandeja, ACTUALIZAR_CADA_MS)
+    const intervalo = setInterval(() => {
+      recargarNuevos()
+      recargarAPreparar()
+    }, ACTUALIZAR_CADA_MS)
     return () => clearInterval(intervalo)
-  }, [recargarBandeja])
+  }, [recargarNuevos, recargarAPreparar])
 
-  const porPreparar = bandeja.datos?.length ?? 0
+  // Al avanzar un pedido cambia de bandeja (de nuevos a para preparar): se vuelven a mirar las dos
+  const alAvanzar = () => {
+    recargarNuevos()
+    recargarAPreparar()
+  }
+
+  const cantidadNuevos = nuevos.datos?.length ?? 0
+  const cantidadAPreparar = aPreparar.datos?.length ?? 0
 
   return (
     <main className="comercio-admin-page">
@@ -58,12 +82,16 @@ export default function ComercioAdmin() {
           <div>
             <p className="comercio-admin-label">Panel de comercio</p>
             <h1>{usuario.nombre}</h1>
-            <p>Prepará los pedidos que te llegan y seguí tus ventas.</p>
+            <p>Aceptá los pedidos que te llegan, prepará los que aceptaste y seguí tus ventas.</p>
           </div>
 
           <div className="comercio-admin-acciones">
             <div className="pedidos-count">
-              <strong>{porPreparar}</strong>
+              <strong>{cantidadNuevos}</strong>
+              <span>por aceptar</span>
+            </div>
+            <div className="pedidos-count">
+              <strong>{cantidadAPreparar}</strong>
               <span>por preparar</span>
             </div>
             <Link className="boton boton-secundario" to="/comercio/productos">
@@ -94,15 +122,39 @@ export default function ComercioAdmin() {
               role="tab"
               aria-selected={pestana === clave}
               className={`pestana ${pestana === clave ? 'activa' : ''}`}
-              onClick={() => setParametros(clave === 'preparar' ? {} : { ver: clave })}
+              onClick={() => setParametros(clave === 'nuevos' ? {} : { ver: clave })}
             >
               {texto}
-              {clave === 'preparar' && porPreparar > 0 && <span className="pestana-contador">{porPreparar}</span>}
+              {clave === 'nuevos' && cantidadNuevos > 0 && <span className="pestana-contador">{cantidadNuevos}</span>}
+              {clave === 'preparar' && cantidadAPreparar > 0 && <span className="pestana-contador">{cantidadAPreparar}</span>}
             </button>
           ))}
         </div>
 
-        {pestana === 'preparar' && <ParaPreparar bandeja={bandeja} />}
+        {pestana === 'nuevos' && (
+          <Bandeja
+            bandeja={nuevos}
+            alAvanzar={alAvanzar}
+            textoCargando="Buscando pedidos nuevos…"
+            vacio={{
+              icono: Inbox,
+              titulo: 'No hay pedidos nuevos',
+              texto: 'Cuando un cliente pague un pedido (o lo pida en efectivo), aparece acá para que lo aceptes. La lista se actualiza sola.',
+            }}
+          />
+        )}
+        {pestana === 'preparar' && (
+          <Bandeja
+            bandeja={aPreparar}
+            alAvanzar={alAvanzar}
+            textoCargando="Buscando pedidos para preparar…"
+            vacio={{
+              icono: ShoppingBasket,
+              titulo: 'No hay pedidos para preparar',
+              texto: 'Acá aparecen los pedidos que aceptaste. Empezá a prepararlos y marcalos listos cuando los tengas. La lista se actualiza sola.',
+            }}
+          />
+        )}
         {pestana === 'en-curso' && <EnCurso />}
         {pestana === 'ventas' && <Ventas />}
       </section>
@@ -110,26 +162,11 @@ export default function ComercioAdmin() {
   )
 }
 
-function ParaPreparar({ bandeja }) {
-  const avisar = useAvisos()
-  const [marcando, setMarcando] = useState(null)
-
-  async function marcar(venta) {
-    setMarcando(venta.id)
-
-    try {
-      await marcarPreparado(venta.id)
-      avisar(`Pedido #${venta.id} listo: ya lo puede retirar un repartidor.`)
-      bandeja.recargar()
-    } catch (error) {
-      avisar(error.message, 'error')
-    } finally {
-      setMarcando(null)
-    }
-  }
-
+// Una bandeja de trabajo: los pedidos con sus productos y el botón del paso que toca. Sirve para
+// "Nuevos" y para "Para preparar", que solo cambian de qué estados traen y qué dicen cuando están vacías.
+function Bandeja({ bandeja, alAvanzar, textoCargando, vacio }) {
   if (bandeja.cargando && !bandeja.datos) {
-    return <Cargando texto="Buscando pedidos para preparar…" />
+    return <Cargando texto={textoCargando} />
   }
 
   if (bandeja.error && !bandeja.datos) {
@@ -138,8 +175,8 @@ function ParaPreparar({ bandeja }) {
 
   if (bandeja.datos.length === 0) {
     return (
-      <EstadoVacio icono={ShoppingBasket} titulo="No hay pedidos para preparar">
-        Cuando un cliente pague un pedido, aparece acá con sus productos. La lista se actualiza sola.
+      <EstadoVacio icono={vacio.icono} titulo={vacio.titulo}>
+        {vacio.texto}
       </EstadoVacio>
     )
   }
@@ -152,14 +189,15 @@ function ParaPreparar({ bandeja }) {
             <div>
               <span className="pedido-admin-label">Pedido</span>
               <h2>#{venta.id}</h2>
-              <p>Pagado a las {formatearHora(venta.updated_at)} · {formatearFecha(venta.created_at, { conHora: false })}</p>
+              {/* created_at y no updated_at: este cambia con cada paso del comercio */}
+              <p>Pedido a las {formatearHora(venta.created_at)} · {formatearFecha(venta.created_at, { conHora: false })}</p>
             </div>
             <EstadoBadge estado={venta.estado} />
           </div>
 
           <div className="pedido-admin-content">
             <div className="pedido-admin-info">
-              <h3>Productos a preparar</h3>
+              <h3>Productos del pedido</h3>
               <div className="admin-products">
                 {venta.items.map((item) => (
                   <div className="admin-product" key={item.producto_id}>
@@ -189,14 +227,12 @@ function ParaPreparar({ bandeja }) {
             <Link className="boton boton-secundario" to={`/comercio/ventas/${venta.id}`}>
               Ver detalle
             </Link>
-            <button
-              type="button"
+            <AccionPedidoComercio
+              pedidoId={venta.id}
+              estado={venta.estado}
+              alAvanzar={alAvanzar}
               className="admin-next-button"
-              disabled={marcando === venta.id}
-              onClick={() => marcar(venta)}
-            >
-              {marcando === venta.id ? 'Marcando…' : <><Check size={18} /> Está listo para retirar</>}
-            </button>
+            />
           </div>
         </article>
       ))}

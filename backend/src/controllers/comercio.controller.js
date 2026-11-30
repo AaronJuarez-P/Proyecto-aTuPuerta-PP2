@@ -6,7 +6,7 @@ const {
     obtenerTextoQuery,
     obtenerFechaQuery
 } = require('../utils/validacion');
-const { cambiarEstadoPedido } = require('../services/pedido.service');
+const { cambiarEstadoPedido, ESTADOS_EN_EL_COMERCIO } = require('../services/pedido.service');
 const { leerFiltrosCatalogo, consultarComercios } = require('../services/catalogo.service');
 const { resumenComercio } = require('../services/calificacion.service');
 const {
@@ -25,8 +25,12 @@ const { enviarNotificaciones, enviarNotificacionRepartidores } = require('./noti
 
 // Estados que el comercio ve como ventas (CU17): todos menos pago_espera. Un pedido sin
 // pagar todavia no es una venta, y el comercio ni siquiera se entero de que existe
-// (se le avisa recien cuando se aprueba el pago).
-const ESTADOS_VENTA = ['en_preparacion', 'preparado', 'en_camino', 'entregado', 'cancelado'];
+// (se le avisa recien cuando se aprueba el pago, y desde ahi el pedido espera en por_aceptar).
+const ESTADOS_VENTA = ['por_aceptar', 'aceptado', 'en_preparacion', 'preparado', 'en_camino', 'entregado', 'cancelado'];
+
+// Lo que cuenta como "en curso" en el resumen de ventas: lo que el comercio tiene entre manos mas lo
+// que ya salio con una repartidora.
+const ESTADOS_EN_CURSO = [...ESTADOS_EN_EL_COMERCIO, 'en_camino'];
 
 // Respuesta de error de validacion, para no repetir el mismo objeto en cada filtro
 const responderError = (res, codigo, mensaje) => {
@@ -212,19 +216,95 @@ const listarProductosDeComercio = async (req, res) => {
 };
 
 // ---------------------------------------------------------------------------
-// Semana 7 - El comercio confirma que un pedido propio fue preparado
+// El comercio atiende un pedido propio en tres pasos (semana 7; aceptar y preparar, 30/11)
+//
+//   por_aceptar --aceptar--> aceptado --preparar--> en_preparacion --subir--> preparado
+//
+// - PATCH /api/comercios/pedidos/:id/aceptar   por_aceptar -> aceptado
+// - PATCH /api/comercios/pedidos/:id/preparar  aceptado -> en_preparacion
+// - PATCH /api/comercios/pedidos/:id/subir     en_preparacion -> preparado
+//
+// (ver TRANSICIONES_PEDIDO en pedido.service.js). El pedido le llega al comercio en por_aceptar
+// cuando se aprueba el pago o se confirma el carrito en efectivo (ver aplicarResultadoPago en
+// pago.controller.js y confirmarCarrito en carrito.controller.js).
+//
+// Los tres hacen lo mismo con otro estado de partida y de llegada: una transaccion que bloquea el
+// pedido, comprueba que sea de este comercio y que este donde tiene que estar, lo mueve con
+// cambiarEstadoPedido (que lo deja en auditoria_pedidos) y despues del commit emite por el socket
+// y avisa. Por eso viven sobre un solo ayudante, atenderPedido: que no haya tres copias del mismo
+// SELECT ... FOR UPDATE.
+//
+// Recien al empezar a preparar (preparar) lo ven los repartidores: los pedidos por_aceptar y
+// aceptado no estan en ESTADOS_PARA_REPARTIR. El codigo de entrega NO lo genera este archivo sino
+// asignarPedido en pedido.controller.js, cuando un repartidor lo toma.
 // ---------------------------------------------------------------------------
 
-// PATCH /api/comercios/pedidos/:id/subir
-//
-// Transicion en_preparacion -> preparado (ver TRANSICIONES_PEDIDO en pedido.service.js).
-// El pedido solo llega a en_preparacion una vez que el pago fue aprobado (ver
-// aplicarResultadoPago en pago.controller.js).
-//
-// Efectos: queda auditado, se emite por el socket y se avisa al cliente y a los
-// repartidores. El codigo de entrega NO lo genera este archivo sino asignarPedido en
-// pedido.controller.js, cuando un repartidor lo toma.
-const subirPedido = async (req, res) => {
+// Cada paso dice de que estado sale el pedido, a cual llega, como se nombra en el 409 y que avisa.
+// avisar recibe el pedido que se leyo con lock y corre despues del commit.
+const PASOS_DEL_COMERCIO = {
+    aceptar: {
+        desde: 'por_aceptar',
+        hasta: 'aceptado',
+        accion: 'aceptar',
+        mensajeDeExito: "Pedido aceptado correctamente",
+        avisar: async (pedido) => {
+            await enviarNotificaciones(pedido.cliente_usuario_id, {
+                tipo: "pedido_aceptado",
+                titulo: "Tu pedido fue aceptado",
+                mensaje: `${pedido.comercio_nombre} aceptó tu pedido #${pedido.id} y en breve empieza a prepararlo`,
+                url: `/cliente/pedidos/${pedido.id}`
+            });
+        }
+    },
+    preparar: {
+        desde: 'aceptado',
+        hasta: 'en_preparacion',
+        accion: 'empezar a preparar',
+        mensajeDeExito: "El pedido está en preparación",
+        avisar: async (pedido) => {
+            await enviarNotificaciones(pedido.cliente_usuario_id, {
+                tipo: "pedido_en_preparacion",
+                titulo: "Están preparando tu pedido",
+                mensaje: `${pedido.comercio_nombre} empezó a preparar tu pedido #${pedido.id}`,
+                url: `/cliente/pedidos/${pedido.id}`
+            });
+
+            // Una sola notificacion general para el rol y no una fila por repartidor, igual que el
+            // aviso de "listo para retirar" (ver enviarNotificacionRepartidores). Es lo primero que
+            // se entera una repartidora: hasta aca el pedido no estaba en su lista.
+            await enviarNotificacionRepartidores({
+                titulo: "Nuevo pedido disponible",
+                mensaje: `El pedido #${pedido.id} de ${pedido.comercio_nombre} se está preparando y está disponible para repartir${pedido.metodo_pago === 'efectivo' ? '. Se cobra en efectivo.' : ''}`,
+                url: "/repartidor/pedidos"
+            });
+        }
+    },
+    subir: {
+        desde: 'en_preparacion',
+        hasta: 'preparado',
+        accion: 'subir como preparado',
+        mensajeDeExito: "Pedido subido correctamente como preparado",
+        avisar: async (pedido) => {
+            await enviarNotificaciones(pedido.cliente_usuario_id, {
+                tipo: "pedido_preparado",
+                titulo: "Tu pedido está listo",
+                mensaje: `Tu pedido #${pedido.id} fue preparado y ya va a salir hacia tu domicilio`,
+                url: `/cliente/pedidos/${pedido.id}`
+            });
+
+            // Una sola notificacion general para el rol y no una fila por repartidor (ver
+            // enviarNotificacionRol).
+            await enviarNotificacionRepartidores({
+                titulo: "Pedido listo para retirar",
+                mensaje: `El pedido #${pedido.id} está listo para retirar en ${pedido.comercio_nombre}`,
+                url: "/repartidor/pedidos-disponibles"
+            });
+        }
+    }
+};
+
+// Devuelve el handler de un paso. Responde { mensaje, pedidoId, estado }, con el estado al que llego.
+const atenderPedido = (paso) => async (req, res) => {
     let connection;
     try {
         const idPedido = obtenerIdValido(req.params.id);
@@ -239,7 +319,7 @@ const subirPedido = async (req, res) => {
         // El pedido con lock, para que dos confirmaciones simultaneas no pasen las dos.
         // El comercio sale de req.comercioId (resolverComercio), nunca del body.
         const [pedidos] = await connection.query(
-            `SELECT p.id, p.estado, p.comercio_id,
+            `SELECT p.id, p.estado, p.comercio_id, p.metodo_pago,
                     c.usuario_id AS cliente_usuario_id,
                     co.nombre AS comercio_nombre
              FROM pedidos p
@@ -261,47 +341,36 @@ const subirPedido = async (req, res) => {
             return responderError(res, 403, "Este pedido no pertenece a tu comercio");
         }
 
-        // El pago tiene que estar aprobado (en_preparacion) y el pedido no puede
-        // haberlo tomado ya un repartidor (en_camino).
-        if (pedido.estado !== 'en_preparacion') {
+        // El pedido tiene que estar justo en el estado de donde sale este paso: pagado (o en efectivo)
+        // y sin que se haya salteado ninguno. Un pedido que ya tomo un repartidor esta en_camino, y uno
+        // cancelado en cancelado: ninguno de los dos es de aca.
+        if (pedido.estado !== paso.desde) {
             await connection.rollback();
-            return responderError(res, 409, `El pedido está en estado "${pedido.estado}" y no se puede subir como preparado`);
+            return responderError(res, 409, `El pedido está en estado "${pedido.estado}" y no se puede ${paso.accion}`);
         }
 
         // Pasa por la maquina de estados: antes era un UPDATE suelto y el cambio no
         // quedaba en auditoria_pedidos.
         await cambiarEstadoPedido(connection, {
             pedidoId: idPedido,
-            nuevoEstado: 'preparado',
+            nuevoEstado: paso.hasta,
             usuarioId: req.usuario.id
         });
 
         await connection.commit();
 
         // CU26: el cliente que tiene el seguimiento abierto ve el cambio en vivo.
-        emitirEstadoDePedido({ pedidoId: idPedido, estado: 'preparado' }).catch(() => {});
+        emitirEstadoDePedido({ pedidoId: idPedido, estado: paso.hasta }).catch(() => {});
 
-        await enviarNotificaciones(pedido.cliente_usuario_id, {
-            tipo: "pedido_preparado",
-            titulo: "Tu pedido está listo",
-            mensaje: `Tu pedido #${pedido.id} fue preparado y ya va a salir hacia tu domicilio`,
-            url: `/cliente/pedidos/${pedido.id}`
-        });
-
-        // Una sola notificacion general para el rol y no una fila por repartidor, igual
-        // que el aviso del pago aprobado (ver enviarNotificacionRol).
-        await enviarNotificacionRepartidores({
-            titulo: "Pedido listo para retirar",
-            mensaje: `El pedido #${pedido.id} está listo para retirar en ${pedido.comercio_nombre}`,
-            url: "/repartidor/pedidos-disponibles"
-        });
+        await paso.avisar(pedido);
 
         return res.status(200).json({
             codigo: 200,
             estado: "exito",
             datos: {
-                mensaje: "Pedido subido correctamente como preparado",
-                pedidoId: pedido.id
+                mensaje: paso.mensajeDeExito,
+                pedidoId: pedido.id,
+                estado: paso.hasta
             }
         });
 
@@ -326,6 +395,10 @@ const subirPedido = async (req, res) => {
         if (connection) connection.release();
     }
 };
+
+const aceptarPedido = atenderPedido(PASOS_DEL_COMERCIO.aceptar);
+const prepararPedido = atenderPedido(PASOS_DEL_COMERCIO.preparar);
+const subirPedido = atenderPedido(PASOS_DEL_COMERCIO.subir);
 
 // ---------------------------------------------------------------------------
 // Semana 3 - Perfil del comercio (CU12)
@@ -654,8 +727,8 @@ const quitarLogo = async (req, res) => {
 // GET /api/comercio/ventas?estado=&desde=&hasta=&pagina=&limite=
 //
 // Todos los pedidos pagados del comercio, los mas nuevos primero. Sirve como
-// historial y tambien como bandeja de trabajo: ?estado=en_preparacion son los pedidos
-// que tiene que preparar ahora.
+// historial y tambien como bandeja de trabajo: ?estado=por_aceptar son los pedidos nuevos que
+// tiene que aceptar, y ?estado=aceptado o ?estado=en_preparacion los que tiene que preparar.
 //
 // resumen se calcula sobre el filtro completo y no sobre la pagina: el total vendido
 // de marzo no cambia segun en que pagina este el que mira.
@@ -704,11 +777,11 @@ const listarVentas = async (req, res) => {
             `SELECT COUNT(*) AS cantidad,
                     COALESCE(SUM(pe.estado = 'entregado'), 0) AS entregados,
                     COALESCE(SUM(pe.estado = 'cancelado'), 0) AS cancelados,
-                    COALESCE(SUM(pe.estado IN ('en_preparacion', 'preparado', 'en_camino')), 0) AS en_curso,
+                    COALESCE(SUM(pe.estado IN (?)), 0) AS en_curso,
                     COALESCE(SUM(CASE WHEN pe.estado = 'entregado' THEN pe.total ELSE 0 END), 0) AS total_vendido
              FROM pedidos pe
              ${where}`,
-            parametros
+            [ESTADOS_EN_CURSO, ...parametros]
         );
 
         const [ventas] = await database.query(
@@ -841,6 +914,8 @@ module.exports = {
     listarComercios,
     obtenerComercio,
     listarProductosDeComercio,
+    aceptarPedido,
+    prepararPedido,
     subirPedido,
     obtenerPerfilComercio,
     actualizarPerfilComercio,

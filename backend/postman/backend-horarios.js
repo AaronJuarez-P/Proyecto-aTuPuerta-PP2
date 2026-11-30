@@ -167,7 +167,7 @@
 //**Precondición:** la librería "siempre abierta" (Caso 2) y un pedido de María confirmado y esperando el pago.
 //Después, la librería carga "cerrada hoy" (Caso 3).
 //**Request:** `POST /api/pedidos/:id/pagar` → `201`, y `POST /api/pagos/simular` con `"approved"` → `200`, `"resultado": "aprobado"`.
-//El pedido pasa a `en_preparacion` aunque el comercio esté cerrado: el horario solo mira al **confirmar** el carrito.
+//El pedido le llega al comercio (`por_aceptar`) aunque esté cerrado: el horario solo mira al **confirmar** el carrito.
 //
 //---
 //---

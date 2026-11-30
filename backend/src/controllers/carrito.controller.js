@@ -17,7 +17,7 @@ const {
     cargarHorarios,
     buscarComerciosCerrados
 } = require("../services/horario.service");
-const { enviarNotificaciones, enviarNotificacionRepartidores } = require("./notificaciones.controller");
+const { enviarNotificaciones } = require("./notificaciones.controller");
 const { obtenerIdValido } = require("../utils/validacion");
 
 // Tope de pedidos.distancia_km, que es DECIMAL(6,2). Una direccion mal geocodificada
@@ -882,7 +882,7 @@ const confirmarCarrito = async (req, res) => {
             // adentro.
             const envio = envioPorComercio.get(String(comercioId)) ?? await calcularEnvio(null, null);
 
-            // Nace en 'pago_espera': el pago lo mueve a en_preparacion o a cancelado
+            // Nace en 'pago_espera': el pago lo mueve a por_aceptar o a cancelado
             // (ver TRANSICIONES_PEDIDO en pedido.service.js). Hasta la semana 13 aca
             // decia 'pendiente_pago', un valor que ya no estaba en el ENUM: MySQL en
             // modo estricto cortaba el INSERT y XAMPP, que no lo usa, guardaba el
@@ -931,15 +931,15 @@ const confirmarCarrito = async (req, res) => {
             // del cobro en efectivo y el que despues muestra la API coinciden al centavo.
             const totalAPagar = Number((totalComercio + envio.costo_envio + propina).toFixed(2));
 
-            // En efectivo no hay nada que esperar: el pedido sale directo a preparacion, con
-            // su pago 'pendiente' que dice cuanto cobrar al entregar (ver el encabezado de
+            // En efectivo no hay pago que esperar: el pedido le llega directo al comercio (por_aceptar),
+            // con su pago 'pendiente' que dice cuanto cobrar al entregar (ver el encabezado de
             // "Pago en efectivo" en pedido.service.js). Va despues de los items y el stock,
             // y en la misma transaccion: o queda todo, o no queda nada.
             if (enEfectivo) {
                 await crearCobroEfectivo(connection, { pedidoId, monto: totalAPagar });
                 await cambiarEstadoPedido(connection, {
                     pedidoId,
-                    nuevoEstado: 'en_preparacion',
+                    nuevoEstado: 'por_aceptar',
                     usuarioId: idUsuario,
                     detalle: 'se paga en efectivo al recibirlo'
                 });
@@ -957,7 +957,7 @@ const confirmarCarrito = async (req, res) => {
                 comercioId,
                 comercio: itemsDelComercio[0].comercio_nombre,
                 metodo_pago: metodoPago,
-                estado: enEfectivo ? 'en_preparacion' : 'pago_espera',
+                estado: enEfectivo ? 'por_aceptar' : 'pago_espera',
                 total: totalComercio,
                 costo_envio: envio.costo_envio,
                 propina,
@@ -990,27 +990,23 @@ const confirmarCarrito = async (req, res) => {
             }
         }
 
-        // En efectivo el pedido ya esta en preparacion, asi que se avisa a los tres a la vez,
-        // igual que cuando se aprueba un pago online (ver aplicarResultadoPago).
+        // En efectivo el pedido ya le llego al comercio (por_aceptar), asi que se avisa al cliente y
+        // al comercio a la vez, igual que cuando se aprueba un pago online (ver
+        // aplicarResultadoPago). A los repartidores todavia no: recien se enteran cuando el comercio
+        // lo acepta y empieza a prepararlo (ver prepararPedido en comercio.controller.js).
         for (const aviso of avisosEfectivo) {
             await enviarNotificaciones(idUsuario, {
                 tipo: "pedido_creado",
                 titulo: "Pedido confirmado",
-                mensaje: `Creaste el pedido #${aviso.pedidoId} en ${aviso.comercio}. Ya lo están preparando: pagás $${aviso.totalAPagar} en efectivo cuando te lo entreguen.`,
+                mensaje: `Creaste el pedido #${aviso.pedidoId} en ${aviso.comercio}. Falta que el comercio lo acepte para empezar a prepararlo: pagás $${aviso.totalAPagar} en efectivo cuando te lo entreguen.`,
                 url: `/cliente/pedidos/${aviso.pedidoId}`
             });
 
             await enviarNotificaciones(aviso.comercioUsuarioId, {
                 tipo: "pedido_creado",
                 titulo: "Nuevo pedido",
-                mensaje: `Tenés un nuevo pedido #${aviso.pedidoId} para preparar. Se paga en efectivo al recibirlo.`,
+                mensaje: `Tenés un nuevo pedido #${aviso.pedidoId}: aceptalo para empezar a prepararlo. Se paga en efectivo al recibirlo.`,
                 url: `/comercio/pedidos/${aviso.pedidoId}`
-            });
-
-            await enviarNotificacionRepartidores({
-                titulo: "Nuevo pedido disponible",
-                mensaje: `Se creó el pedido #${aviso.pedidoId} y está disponible para repartir. Se cobra en efectivo.`,
-                url: "/repartidor/pedidos"
             });
         }
 

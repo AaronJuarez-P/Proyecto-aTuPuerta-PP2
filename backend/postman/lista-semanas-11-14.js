@@ -109,7 +109,11 @@
 //| 7.9 | `POST /pedidos/4/pagar` | María | `409` · un cancelado no se paga |
 //| 7.10 | `POST /pedidos/5/pagar` y después `POST /pagos/simular` → `{ "pedido_id": 5, "resultado": "approved" }` | María | `201` y `200` · `resultado: "aprobado"` |
 //| 7.11 | `GET /notificaciones` | María | aviso `pago_aprobado` (semana 11) |
-//| 7.12 | `GET /comercio/ventas?estado=en_preparacion` | Librería | `200` · los pedidos 3 y 5 |
+//| 7.12 | `GET /comercio/ventas?estado=por_aceptar` | Librería | `200` · el pedido 5, que espera que lo acepten (30/11) |
+//| 7.12b | `PATCH /comercios/pedidos/5/aceptar` | Ferretería | `403` · "Este pedido no pertenece a tu comercio" |
+//| 7.12c ⭐ | `PATCH /comercios/pedidos/5/aceptar` | Librería | `200` · pasa a `aceptado` |
+//| 7.12d ⭐ | `PATCH /comercios/pedidos/5/preparar` | Librería | `200` · pasa a `en_preparacion`. Recién ahora lo ven los repartidores |
+//| 7.12e | `GET /comercio/ventas?estado=en_preparacion` | Librería | `200` · los pedidos 3 y 5 |
 //| 7.13 | `PATCH /comercios/pedidos/5/subir` | Ferretería | `403` · "Este pedido no pertenece a tu comercio" |
 //| 7.14 ⭐ | `PATCH /comercios/pedidos/5/subir` | Librería | `200` · pasa a `preparado` |
 //| 7.15 | `PATCH /comercios/pedidos/5/subir` otra vez | Librería | `409` · "El pedido está en estado \"preparado\"..." |
@@ -172,7 +176,7 @@
 //| # | Request | Token | Tiene que dar |
 //|---|---|---|---|
 //| 13.16 ⭐ | `GET /admin/pedidos?activos=true` | Admin | `200` · pedidos 1, 2 y 3; `resumen_por_estado` con 6 en total y 2 cancelados |
-//| 13.17 ⭐ | `GET /admin/pedidos/5` | Admin | `200` · los 3 actores, el pago aprobado y 5 filas de auditoría |
+//| 13.17 ⭐ | `GET /admin/pedidos/5` | Admin | `200` · los 3 actores, el pago aprobado y 8 filas de auditoría |
 //| 13.18 ⭐ | `PATCH /admin/pedidos/1/cancelar` → `{ "motivo": "Prueba de cancelación" }` | Admin | `200` · `repartidor_liberado: true`, `reembolso_manual: true` |
 //| 13.19 | `GET /repartidor/disponibilidad` | Carlos | `200` · `disponible: true` |
 //| 13.20 | `GET /notificaciones` | Juan | aviso `pedido_cancelado` con el motivo |
@@ -202,7 +206,7 @@
 //|---|---|---|---|
 //| 13.35 | `PATCH /productos/1/precio` → `{ "precio": 4600 }` | Ferretería | `200` |
 //| 13.36 ⭐ | `GET /admin/auditoria/productos?comercioId=1` | Admin | `200` · el `UPDATE` recién hecho, con el usuario "Ferretería Central" |
-//| 13.37 ⭐ | `GET /admin/auditoria/pedidos?pedidoId=5` | Admin | `200` · 5 filas: `Pedido creado en pago_espera`, `pago_espera -> en_preparacion: pago aprobado`, `en_preparacion -> preparado`, `preparado -> en_camino: lo tomó el repartidor #2`, `en_camino -> entregado` |
+//| 13.37 ⭐ | `GET /admin/auditoria/pedidos?pedidoId=5` | Admin | `200` · 8 filas: `Pedido creado en pago_espera`, `pago_espera -> por_aceptar: pago aprobado`, `por_aceptar -> aceptado`, `aceptado -> en_preparacion`, `en_preparacion -> preparado`, `preparado -> en_camino: lo tomó el repartidor #2`, `retirado del comercio`, `en_camino -> entregado` |
 //
 //---
 //

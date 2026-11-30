@@ -135,7 +135,9 @@
 //
 //Query string opcional: `pagina` y `limite` (por defecto 1 y 20, tope 100).
 //
-//Un pedido está disponible si ya se pagó (`en_preparacion`) y no tiene repartidor.
+//Un pedido está disponible si el comercio ya lo está preparando (`en_preparacion`) o ya lo dejó listo
+//(`preparado`) y no tiene repartidor. Mientras esté `por_aceptar` o `aceptado` (pagado, pero el comercio
+//todavía no empezó a prepararlo) no aparece.
 //
 //### Caso 4 — Repartidor no disponible
 //**Precondición:** token de Carlos (está en `false` porque tiene el pedido 1 en camino).

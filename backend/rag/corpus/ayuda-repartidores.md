@@ -18,7 +18,7 @@ Cuando tomás un pedido, el interruptor pasa a "Con un pedido en camino" y no po
 
 ## ¿Cómo tomo un pedido para repartir?
 
-Como repartidor en servicio, en "Mis entregas" aparece la lista "Pedidos disponibles": son pedidos ya pagados, o pedidos en efectivo, que esperan un repartidor. Cada uno muestra el comercio y su dirección, el recorrido en kilómetros y minutos, cuánto ganás y si está "Listo para retirar" o "El comercio lo está preparando". Si el pedido se paga en efectivo, también ves "Cobrás en efectivo" con el monto que le tenés que cobrar al cliente. La dirección de entrega la ves recién al tomarlo.
+Como repartidor en servicio, en "Mis entregas" aparece la lista "Pedidos disponibles": son pedidos pagados, o en efectivo, que el comercio ya aceptó y está preparando (o ya dejó listos) y que esperan un repartidor: los que el comercio todavía no aceptó no los ves. Cada uno muestra el comercio y su dirección, el recorrido en kilómetros y minutos, cuánto ganás y si está "Listo para retirar" o "El comercio lo está preparando". Si el pedido se paga en efectivo, también ves "Cobrás en efectivo" con el monto que le tenés que cobrar al cliente. La dirección de entrega la ves recién al tomarlo.
 
 Tocá "Tomar pedido →" en el que quieras. Si otro repartidor lo tomó un instante antes, o si el cliente lo canceló, la app te avisa que ya no está disponible y elegís otro. Con el pedido en curso, tocá "📍 Compartir mi ubicación" para ver la ruta y para que el cliente te siga en el mapa.
 

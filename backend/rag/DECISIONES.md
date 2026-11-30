@@ -1390,6 +1390,47 @@ segundos, **47 fragmentos** (`ayuda-clientes.md` 18, `ayuda-comercios.md` 10, `a
   casos de siempre: no se sumaron los de las preguntas nuevas, para que esta medición se pueda comparar
   con las anteriores.
 
+## Corpus: el comercio acepta el pedido antes de prepararlo (30/11)
+
+La app cambió el recorrido del pedido: antes, apenas el cliente pagaba (o confirmaba en efectivo), el
+pedido entraba solo a "En preparación" y los repartidores ya lo veían. Ahora le llega al comercio en
+"Por aceptar", el comercio lo **acepta** ("Aceptar pedido" → "Aceptado"), **empieza a prepararlo**
+("Empezar a preparar" → "En preparación") y lo marca listo, y recién ahí lo ve una repartidora. Por la
+regla del grupo el corpus se actualizó en el mismo cambio.
+
+- **Una pregunta con el título cambiado** (`ayuda-comercios.md`, **sigue en el renglón 31**, ahora de
+  unos 1500 caracteres): "¿Cuándo me llega un pedido y cómo aviso que está listo?" pasó a **"¿Cuándo me
+  llega un pedido y cómo lo acepto, lo preparo y aviso que está listo?"**, porque cuenta la bandeja
+  "Nuevos", los tres botones y que no se puede rechazar. Se dejó en un solo fragmento, y no en dos, para
+  que el modelo vea el recorrido entero junto cuando le preguntan "¿cuándo tengo que preparar un pedido?",
+  que es una de las sugeridas del panel del comercio.
+- **Cinco preguntas existentes, reescritas adentro de su párrafo, sin correr renglones:**
+  - "¿Cómo hago un pedido?" y "¿Cómo pago mi pedido?" (`ayuda-clientes.md`, **siguen en el 7 y el 25**):
+    el pedido pagado, o en efectivo, ahora le llega al comercio ("Por aceptar") en vez de ir directo a
+    preparación.
+  - "¿Qué significa cada estado de mi pedido?" (`ayuda-clientes.md`, **sigue en el 37**): suma "Por
+    aceptar" y "Aceptado", y aclara que con esos dos estados todavía no lo ve ningún repartidor.
+  - "¿Cómo tomo un pedido para repartir?" (`ayuda-repartidores.md`, **sigue en el 19**): la lista trae
+    solo los que el comercio ya aceptó y está preparando (o ya dejó listos).
+  - "¿Puedo cancelar un pedido?", "¿Me devuelven la plata si se cancela un pedido que ya pagué?" y "¿Cómo
+    elimino mi cuenta?" (`politicas-y-cuenta.md`, **siguen en el 1, el 7 y el 37**): el plazo para
+    cancelar corre desde que el pedido le llega al comercio y vale aunque ya lo haya aceptado, y los
+    pedidos por aceptar también impiden eliminar la cuenta.
+- **Todo sale del código:** "Nuevos", "Para preparar", "En curso", "Aceptar pedido", "Empezar a preparar" y
+  "Está listo para retirar", de `ComercioAdmin.jsx` y `AccionPedidoComercio.jsx`; "Por aceptar" y "Aceptado",
+  de `utils/estados.js`; los 5 minutos, de `CANCELACION_MINUTOS` (`pedido.service.js`).
+- **Lo que el corpus no afirma:** que el comercio pueda rechazar un pedido (no hay botón: lo cancela el
+  cliente dentro de su plazo o un administrador) ni que haya un tiempo máximo para aceptarlo.
+- **Siguen siendo 47 preguntas.** `node --env-file=.env evaluar.mjs --solo-claves` da "Las 15 claves están
+  bien": ninguna de las frases de la medición cayó en un párrafo reescrito.
+
+**TODAVÍA NO SE VOLVIÓ A INDEXAR.** El 30/11 Docker (`rag-db`, puerto 5433) estaba apagado, así que la base
+de vectores sigue con el corpus de antes: **si se prueba El Portero así, contesta el recorrido viejo**
+(por ejemplo, que el pedido pasa solo a "En preparación"). Para dejarlo al día, con Docker y Ollama
+prendidos (`docker start rag-db`), desde `backend/rag`: `node --env-file=.env indexar.mjs`, y después
+comprobar con `node --env-file=.env preguntar.mjs "¿cómo acepto un pedido?" --sin-modelo` que trae primero
+la pregunta de "¿Cuándo me llega un pedido y cómo lo acepto…?". No hace falta reiniciar el backend.
+
 ## Qué probé y descarté
 
 ### Probado y descartado, con evidencia

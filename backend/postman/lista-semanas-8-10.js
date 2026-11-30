@@ -110,7 +110,8 @@
 //| # | Request | Token | Tiene que dar |
 //|---|---|---|---|
 //| 9.1 ⭐ | `POST /carrito/agregar` → `{ "id_producto": 4, "cantidad": 1 }` (`201`), y después `POST /carrito/confirmar` → `{}` | María | `201` · `pedidoId 4`, `distancia_km 1.4`, `tiempo_estimado 4`, `comision 612`, `origen_datos "mock"`. Ya no son valores hardcodeados: `comision = 500 + 80 × 1.4` |
-//| 9.2 | `POST /pedidos/4/pagar` → `{ "metodo": "mercadopago" }` (`201`), y después `POST /pagos/simular` → `{ "pedido_id": 4, "resultado": "approved" }` | María | `200` · el pedido 4 queda `en_preparacion`. Ojo: `resultado` va en inglés |
+//| 9.2 | `POST /pedidos/4/pagar` → `{ "metodo": "mercadopago" }` (`201`), y después `POST /pagos/simular` → `{ "pedido_id": 4, "resultado": "approved" }` | María | `200` · el pedido 4 queda `por_aceptar` (le llegó a la librería). Ojo: `resultado` va en inglés |
+//| 9.2b | `PATCH /comercios/pedidos/4/aceptar` y después `PATCH /comercios/pedidos/4/preparar` | Librería | `200` y `200` · el pedido 4 pasa a `aceptado` y a `en_preparacion`. Recién ahora lo ve Lucía (30/11) |
 //| 9.3 | `PATCH /repartidor/disponibilidad` → `{ "disponible": true }` (`200`), y después `PATCH /pedido/asignar/4` | Lucía | `200` · `estado: "en_camino"`, `distancia_km "1.40"`, `comision "612.00"` |
 //| 9.3b | `GET /notificaciones` | María | El código de entrega del pedido 4. **Anotalo**: lo usan 9.9 y 9.10 |
 //| 9.4 | `POST /repartidor/ubicacion` → `{ "latitud": "-31.6", "longitud": -60.7 }` | Lucía | `400` · "latitud y longitud son obligatorias, tienen que ser números y estar dentro de rango (±90 y ±180)". El string se rechaza a propósito |
@@ -178,7 +179,7 @@
 //| 10.10 ⭐ | El script con Juan y el pedido 1, y después 12 × `POST /repartidor/ubicacion` con Carlos, acercándose a `-31.6715, -60.769` | Un evento `UBICACION` por POST, con el **ETA bajando**, y `ruta` solo en el ping 1 y en el 11 |
 //| 10.11 | Con el script abierto, `GET /pedidos/1/seguimiento` | El `eta` coincide con el del último evento. Los dos caminos usan la misma función y la misma caché |
 //| 10.12 ⭐ | Con el script abierto, `PATCH /pedido/entrega/1` → `{ "codigoPedido": "12345678" }` | Evento `ESTADO -> entregado`, `seguimiento_activo: false` |
-//| 10.12b | Con el script en el pedido 2 y el token de María: `POST /pagos/simular` → `{ "pedido_id": 2, "resultado": "approved" }` | Evento `ESTADO -> en_preparacion`. Con `"rejected"`, `cancelado`; con `PATCH /pedido/asignar/2`, `en_camino` |
+//| 10.12b | Con el script en el pedido 2 y el token de María: `POST /pagos/simular` → `{ "pedido_id": 2, "resultado": "approved" }` | Evento `ESTADO -> por_aceptar`. Con `"rejected"`, `cancelado`; con `PATCH /comercios/pedidos/2/aceptar` y `/preparar` (token de la librería), `aceptado` y `en_preparacion`; y con `PATCH /pedido/asignar/2` después de eso, `en_camino` |
 //| 10.13 | `GET /pedidos/1/seguimiento` después de 10.12 | `200` · `entregado`, `ubicacion` = el punto de la entrega, `eta: null`, `ruta: null` |
 //| 10.14 | Con el script corriendo, `Ctrl+C` al servidor y `npm run dev` otra vez. Después un ping | `desconectado` → `conectado` → `seguir_pedido -> 200`, y el ping llega igual. **Socket.IO reconecta solo pero NO vuelve a entrar a las salas**: por eso el script se resuscribe en cada `connect` |
 //| 10.15 | Cerrar el script y mandar `POST /repartidor/ubicacion` | `201` igual, y la fila queda en la base. Con la sala vacía el backend ni consulta el pedido ni calcula ETA: corta antes |

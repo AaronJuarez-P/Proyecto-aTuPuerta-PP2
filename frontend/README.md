@@ -57,7 +57,9 @@ src/
                 al registrarse), SelectorImagen (elegir, cambiar o quitar el logo o una
                 foto), BotonFavorito (el corazón de favoritos), Estrellas (las
                 estrellas de una calificación y el selector para elegirlas),
-                EditorHorario (las franjas de atención del comercio) y Comunes
+                EditorHorario (las franjas de atención del comercio),
+                AccionPedidoComercio (el botón del paso que le toca al comercio: aceptar,
+                empezar a preparar o marcar listo) y Comunes
                 (Cargando, MensajeError, EstadoVacio,
                 IlustracionVacia, MiniaturaRubro, IconoRubro, EstadoBadge, Paginacion,
                 Modal, Confirmacion)
@@ -94,7 +96,7 @@ oculta para los lectores de pantalla: un botón que solo tiene un ícono lleva `
 | `/pedidos`, `/pedidos/:id` | Historial y detalle: pago, seguimiento en vivo con mapa, código de entrega, calificar, repetir, reclamar | Cliente |
 | `/perfil`, `/notificaciones` | Perfil, contraseña, baja de la cuenta y notificaciones | Cualquier sesión |
 | `/reclamos`, `/reclamos/:id` | Reclamos propios | Cliente, comercio y repartidor |
-| `/comercio`, `/comercio/ventas/:id`, `/comercio/productos` | Pedidos para preparar, ventas y gestión de productos | Comercio |
+| `/comercio`, `/comercio/ventas/:id`, `/comercio/productos` | Pedidos nuevos (para aceptar), pedidos para preparar, en curso y ventas, y gestión de productos | Comercio |
 | `/repartidor` | Servicio, pedidos disponibles, entrega en curso e historial | Repartidor |
 | `/admin` | Tablero | Administrador |
 | `/admin/pedidos`, `/admin/pedidos/:id` | Supervisión y cancelación de pedidos | Administrador |

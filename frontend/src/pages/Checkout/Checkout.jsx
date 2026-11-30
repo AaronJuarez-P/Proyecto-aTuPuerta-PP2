@@ -5,12 +5,13 @@ import { cotizarEnvio } from '../../api/carrito'
 import { Cargando, IlustracionVacia, MensajeError } from '../../components/Comunes/Comunes'
 import { useCarrito } from '../../context/carrito'
 import { useCarga } from '../../hooks/useCarga'
+import { ESTADOS_PEDIDO } from '../../utils/estados'
 import { formatearDistancia, formatearMinutos, formatearPrecio, plural } from '../../utils/formato'
 import './Checkout.css'
 
 // Cómo puede pagar el cliente (pedidos.metodo_pago en el backend). La tarjeta y MercadoPago
 // se pagan online, desde el detalle del pedido; el efectivo se paga al recibirlo, y por eso
-// el pedido sale directo a preparación.
+// el pedido le llega directo al comercio, sin esperar ningún pago.
 const OPCIONES_PAGO = [
   {
     valor: 'tarjeta_credito',
@@ -28,7 +29,7 @@ const OPCIONES_PAGO = [
     valor: 'efectivo',
     icono: Banknote,
     titulo: 'Efectivo al recibir',
-    detalle: 'Le pagás al repartidor cuando te lo entrega. El comercio lo empieza a preparar apenas confirmás.',
+    detalle: 'Le pagás al repartidor cuando te lo entrega. El pedido le llega al comercio apenas confirmás.',
   },
 ]
 
@@ -38,7 +39,7 @@ const OPCIONES_PROPINA = [0, 300, 500, 1000]
 
 // Confirmar el carrito (CU06). El backend crea un pedido por comercio. Con tarjeta o
 // MercadoPago quedan en pago_espera y el pago (CU07) se hace después, desde el detalle de
-// cada pedido; con efectivo salen directo a preparación.
+// cada pedido; con efectivo salen directo al comercio, que lo tiene que aceptar.
 export default function Checkout() {
   const { carrito, error, recargar, confirmar } = useCarrito()
 
@@ -130,24 +131,25 @@ export default function Checkout() {
           <p className="eyebrow">{varios ? 'PEDIDOS CONFIRMADOS' : 'PEDIDO CONFIRMADO'}</p>
           <h1>
             {enEfectivo
-              ? varios ? `¡Listo! Ya están preparando tus ${pedidosCreados.length} pedidos.` : '¡Listo! Ya lo están preparando.'
+              ? varios ? `¡Listo! Los comercios ya recibieron tus ${pedidosCreados.length} pedidos.` : '¡Listo! El comercio ya recibió tu pedido.'
               : varios ? `¡Listo! Armamos ${pedidosCreados.length} pedidos.` : '¡Listo! Tu pedido está hecho.'}
           </h1>
 
           {enEfectivo ? (
             <p>
+              Falta que {varios ? 'cada comercio lo acepte' : 'el comercio lo acepte'} para empezar a prepararlo.
               Pagás en efectivo cuando te lo entreguen.{varios && ' Cada repartidor cobra el suyo.'}
             </p>
           ) : (
             <p>
-              Falta el pago: {varios ? 'pagá cada pedido' : 'pagalo'} para que el comercio lo empiece a
-              preparar. {varios && 'Son uno por comercio, porque cada uno prepara y despacha lo suyo.'}
+              Falta el pago: {varios ? 'pagá cada pedido' : 'pagalo'} para que el comercio lo reciba y lo
+              empiece a preparar. {varios && 'Son uno por comercio, porque cada uno prepara y despacha lo suyo.'}
             </p>
           )}
 
           <div className="success-status">
             <small>ESTADO ACTUAL</small>
-            <span>{enEfectivo ? 'En preparación' : 'Esperando pago'}</span>
+            <span>{ESTADOS_PEDIDO[enEfectivo ? 'por_aceptar' : 'pago_espera'].etiqueta}</span>
           </div>
 
           <ul className="pedidos-creados">
@@ -293,8 +295,8 @@ export default function Checkout() {
 
               <small className="input-help">
                 {enEfectivo
-                  ? `Al confirmar, ${comercios.length > 1 ? 'los pedidos pasan' : 'el pedido pasa'} directo a preparación. Pagás cuando te ${comercios.length > 1 ? 'los entregan' : 'lo entregan'}.`
-                  : `Al confirmar, ${comercios.length > 1 ? 'cada pedido queda' : 'el pedido queda'} esperando el pago. Lo pagás desde el detalle del pedido y el comercio lo empieza a preparar apenas se acredita.`}
+                  ? `Al confirmar, ${comercios.length > 1 ? 'los pedidos les llegan' : 'el pedido le llega'} directo al ${comercios.length > 1 ? 'comercio de cada uno' : 'comercio'}, que lo tiene que aceptar. Pagás cuando te ${comercios.length > 1 ? 'los entregan' : 'lo entregan'}.`
+                  : `Al confirmar, ${comercios.length > 1 ? 'cada pedido queda' : 'el pedido queda'} esperando el pago. Lo pagás desde el detalle del pedido y el comercio lo recibe apenas se acredita.`}
               </small>
             </section>
 

@@ -82,6 +82,12 @@ veces. Sin ellas, esas funciones dan `500`. Después hay que reiniciar el backen
 solo. Las variables nuevas del `.env` son opcionales y valen lo mismo si faltan: `CANCELACION_MINUTOS`
 (5) y `ZONA_HORARIA` (`America/Argentina/Buenos_Aires`).
 
+La del 30/11 (`20261130_aceptar_pedido.sql`) agrega los estados `por_aceptar` y `aceptado`: ahora el
+comercio **acepta** cada pedido y **empieza a prepararlo** antes de marcarlo listo, y recién ahí lo ven
+los repartidores. Solo agrega valores a una columna, así que no toca ningún pedido y se puede correr más
+de una vez. **Correrla antes de reiniciar el backend**: sin ella los pedidos nuevos se guardarían con el
+estado vacío, y por eso el backend no arranca y avisa qué archivo falta.
+
 ### Cuentas de prueba
 
 La semilla trae cuentas de cada rol, todas con la contraseña `Test1234!`. En el login del

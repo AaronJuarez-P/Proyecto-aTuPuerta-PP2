@@ -8,7 +8,7 @@ Al tocar "Crear cuenta", la app te manda un código de 6 dígitos al correo que 
 
 Como cliente, entrá a "Comercios", elegí uno y tocá "+ Agregar al carrito" en cada producto que quieras: cada toque suma una unidad. También podés usar el buscador de comercios y productos. Para agregar productos tenés que haber iniciado sesión como cliente; si no, la app te lleva a iniciar sesión.
 
-Después abrí el 🛒 Carrito, ajustá las cantidades con los botones − y + y tocá "Continuar con el pedido". En el checkout revisá la dirección de entrega: si la cambiás ahí, vale solo para esa compra y no modifica la de tu perfil. Ahí mismo elegís cómo pagar (tarjeta de crédito, MercadoPago o efectivo) y ves cuánto cuesta el envío. Al tocar "Confirmar pedido", si elegiste tarjeta de crédito o MercadoPago el pedido queda creado en "Esperando pago": falta pagarlo para que el comercio lo empiece a preparar. Si elegiste efectivo, el comercio lo empieza a preparar enseguida y pagás cuando te lo entregan.
+Después abrí el 🛒 Carrito, ajustá las cantidades con los botones − y + y tocá "Continuar con el pedido". En el checkout revisá la dirección de entrega: si la cambiás ahí, vale solo para esa compra y no modifica la de tu perfil. Ahí mismo elegís cómo pagar (tarjeta de crédito, MercadoPago o efectivo) y ves cuánto cuesta el envío. Al tocar "Confirmar pedido", si elegiste tarjeta de crédito o MercadoPago el pedido queda creado en "Esperando pago": falta pagarlo para que le llegue al comercio. Si elegiste efectivo, el pedido le llega enseguida al comercio, que lo tiene que aceptar y preparar, y pagás cuando te lo entregan.
 
 ## ¿Por qué mi compra se dividió en varios pedidos?
 
@@ -26,7 +26,7 @@ Un producto marcado no suma al total, y no podés continuar con el pedido hasta 
 
 Como cliente, podés pagar con tarjeta de crédito, con MercadoPago o en efectivo: en el checkout elegís entre "Tarjeta de crédito", "MercadoPago" y "Efectivo al recibir", y la elección vale para todos los pedidos de esa compra. Con tarjeta de crédito o MercadoPago, primero confirmás el pedido y queda en "Esperando pago"; después lo pagás desde su detalle, en "Mis pedidos", con el botón "Pagar … con tarjeta de crédito" o "Pagar … con MercadoPago", que muestra el total (los productos, el envío y la propina, si dejaste) y te lleva a MercadoPago para completar el pago. Los datos de tu tarjeta los cargás en MercadoPago: ATuPuerta nunca los ve.
 
-Mientras no lo pagues, el stock queda reservado para vos. Cuando el pago se acredita, el pedido pasa solo a "En preparación" y el comercio lo empieza a preparar; si MercadoPago deja el pago pendiente, el estado se actualiza solo cuando se acredita. Con efectivo no pagás nada en la app: al confirmar, el pedido pasa directo a "En preparación" y le pagás el total (los productos, el envío y la propina, si dejaste) en mano al repartidor cuando te lo entrega; en el detalle del pedido ves "Pagás en efectivo" con el monto, y si el pedido se cancela antes de entregarse, no se cobra nada.
+Mientras no lo pagues, el stock queda reservado para vos. Cuando el pago se acredita, el pedido pasa solo a "Por aceptar": le llega al comercio, que lo tiene que aceptar y después preparar; si MercadoPago deja el pago pendiente, el estado se actualiza solo cuando se acredita. Con efectivo no pagás nada en la app: al confirmar, el pedido pasa directo a "Por aceptar" y le pagás el total (los productos, el envío y la propina, si dejaste) en mano al repartidor cuando te lo entrega; en el detalle del pedido ves "Pagás en efectivo" con el monto, y si el pedido se cancela antes de entregarse, no se cobra nada.
 
 ## ¿Qué pasa si me rechazan el pago?
 
@@ -39,13 +39,15 @@ Para intentarlo de nuevo, abrí el pedido cancelado en "Mis pedidos" y tocá "�
 Como cliente, en el detalle de cada pedido ves en qué estado está:
 
 - Esperando pago: confirmaste el pedido, pero todavía no lo pagaste.
-- En preparación: el pago se acreditó (o elegiste efectivo) y el comercio lo está preparando.
+- Por aceptar: el pago se acreditó (o elegiste efectivo) y el pedido le llegó al comercio, que todavía lo tiene que aceptar.
+- Aceptado: el comercio aceptó el pedido y en breve lo empieza a preparar.
+- En preparación: el comercio lo está preparando.
 - Listo para retirar: el comercio lo terminó y espera a un repartidor.
 - En camino: un repartidor lo tomó y lo lleva a tu dirección, pasando antes por el comercio a retirarlo.
 - Entregado: el repartidor confirmó la entrega con tu código. Si era en efectivo, ahí se da por cobrado.
 - Cancelado: el pedido se canceló; el detalle muestra el motivo.
 
-Un repartidor puede tomar el pedido aunque el comercio todavía lo esté preparando: en ese caso pasa de "En preparación" directo a "En camino".
+Un repartidor puede tomar el pedido aunque el comercio todavía lo esté preparando: en ese caso pasa de "En preparación" directo a "En camino". Mientras está "Por aceptar" o "Aceptado", todavía no lo ve ningún repartidor.
 
 ## ¿Cómo sigo mi pedido en el mapa?
 

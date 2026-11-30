@@ -192,7 +192,8 @@ const buscarPedidoParaRuta = async (conexion, pedidoId) => {
 
 // GET /api/pedido/listar?pagina=&limite=
 //
-// Disponible = pagado (en_preparacion o preparado) y sin repartidor. Muestra lo que el
+// Disponible = el comercio ya lo esta preparando o ya lo dejo listo (en_preparacion o
+// preparado) y sin repartidor: un pedido por_aceptar o aceptado todavia no se ve. Muestra lo que el
 // repartidor necesita para decidir si le conviene (comercio, distancia, tiempo,
 // comision, y si el comercio ya lo tiene listo), pero NO la direccion_entrega del
 // cliente: esa la ve solo quien toma el pedido.

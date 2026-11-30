@@ -5,8 +5,7 @@ const { emitirEstadoDePedido } = require('../services/tiemporeal.service');
 const { obtenerIdValido } = require('../utils/validacion');
 const {
     enviarNotificaciones,
-    enviarNotificacionRol,
-    enviarNotificacionRepartidores
+    enviarNotificacionRol
 } = require('./notificaciones.controller');
 
 // Estados de pagos.estado de los que ya no se vuelve. Si el pago esta en uno de estos,
@@ -20,8 +19,11 @@ const ESTADOS_TERMINALES = ['aprobado', 'rechazado', 'fallido'];
 // 'sin_pedido' lo dejan donde estaba. Solo los de este mapa emiten, y es lo que impide
 // que el reintento de un webhook de MercadoPago le anuncie dos veces al cliente un
 // cambio que paso una sola vez.
+//
+// Un pago aprobado deja el pedido en por_aceptar: le llega al comercio, que lo tiene que
+// aceptar (30/11). Antes pasaba directo a en_preparacion.
 const ESTADO_SEGUN_RESULTADO = {
-    aprobado:       'en_preparacion',
+    aprobado:       'por_aceptar',
     rechazado:      'cancelado',
     fallido:        'cancelado',
     monto_invalido: 'cancelado'
@@ -136,10 +138,6 @@ const notificarResultadoPago = async (notificaciones) => {
         await enviarNotificaciones(notificaciones.comercio.usuarioId, notificaciones.comercio);
     }
 
-    if (notificaciones.repartidores) {
-        await enviarNotificacionRepartidores(notificaciones.repartidores);
-    }
-
     if (notificaciones.administradores) {
         await enviarNotificacionRol('administrador', notificaciones.administradores);
     }
@@ -212,7 +210,7 @@ const aplicarResultadoPago = async (connection, { pedidoId, estadoExterno, motiv
     // El pedido ya no espera el pago: el cliente o un administrador lo cancelaron
     // mientras el pago estaba en curso (semana 13). Se registra lo que paso con el
     // dinero, que es la verdad, pero el pedido NO se mueve: un cancelado no vuelve a
-    // en_preparacion (ver TRANSICIONES_PEDIDO). Si el pago se aprobo, la devolucion es
+    // por_aceptar (ver TRANSICIONES_PEDIDO). Si el pago se aprobo, la devolucion es
     // manual y se avisa a los administradores para que no se pierda.
     //
     // Sin esta guarda, cambiarEstadoPedido tiraria la transicion ilegal, el webhook
@@ -287,8 +285,10 @@ const aplicarResultadoPago = async (connection, { pedidoId, estadoExterno, motiv
             [referenciaExterna, pago.id]
         );
 
-        await cambiarEstadoPedido(connection, { pedidoId, nuevoEstado: 'en_preparacion', detalle: 'pago aprobado' });
+        await cambiarEstadoPedido(connection, { pedidoId, nuevoEstado: 'por_aceptar', detalle: 'pago aprobado' });
 
+        // A los repartidores todavia no se les avisa: el pedido recien les llega cuando el comercio
+        // lo acepta y empieza a prepararlo (ver prepararPedido en comercio.controller.js)
         return {
             resultado: "aprobado",
             notificaciones: {
@@ -296,20 +296,15 @@ const aplicarResultadoPago = async (connection, { pedidoId, estadoExterno, motiv
                     usuarioId: pedido.cliente_usuario_id,
                     tipo: "pago_aprobado",
                     titulo: "Pago aprobado",
-                    mensaje: `Tu pago del pedido #${pedidoId} fue aprobado. ${pedido.comercio_nombre} ya lo está preparando.`,
+                    mensaje: `Tu pago del pedido #${pedidoId} fue aprobado. ${pedido.comercio_nombre} tiene que aceptarlo para empezar a prepararlo.`,
                     url: `/cliente/pedidos/${pedidoId}`
                 },
                 comercio: {
                     usuarioId: pedido.comercio_usuario_id,
                     titulo: "Nuevo pedido pagado",
-                    mensaje: `Tenés un nuevo pedido #${pedidoId} para preparar`,
+                    mensaje: `Tenés un nuevo pedido #${pedidoId}: aceptalo para empezar a prepararlo`,
                     url: `/comercio/pedidos/${pedidoId}`,
                     tipo: "pedido_creado"
-                },
-                repartidores: {
-                    titulo: "Nuevo pedido disponible",
-                    mensaje: `Se creó el pedido #${pedidoId} y está disponible para repartir`,
-                    url: "/repartidor/pedidos"
                 }
             }
         };

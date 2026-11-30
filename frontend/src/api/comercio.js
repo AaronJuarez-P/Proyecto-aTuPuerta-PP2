@@ -8,13 +8,22 @@ import { aFormulario } from '../utils/imagenes'
 // (utils/imagenes.js), y viajan como multipart/form-data en el campo imagen.
 
 // { estado, desde, hasta, pagina, limite } -> { ventas, resumen, paginacion }
-// Con estado=en_preparacion es la bandeja de pedidos por preparar.
+// Son las bandejas de trabajo: estado=por_aceptar son los pedidos nuevos, estado=aceptado y
+// estado=en_preparacion los que hay que preparar.
 export const listarVentas = (filtros = {}) => pedir('/comercio/ventas', { query: filtros })
 
 // -> { venta: { id, estado, total, cliente, repartidor, items, ... } }
 export const obtenerVenta = (id) => pedir(`/comercio/ventas/${id}`)
 
-// en_preparacion -> preparado: lo único del ciclo del pedido que le toca al comercio
+// Lo que le toca al comercio del ciclo del pedido, en tres pasos. Los tres contestan
+// { mensaje, pedidoId, estado } con el estado al que llegó.
+//   por_aceptar -> aceptado
+export const aceptarPedido = (id) => pedir(`/comercios/pedidos/${id}/aceptar`, { metodo: 'PATCH' })
+
+//   aceptado -> en_preparacion (recién ahí lo ven los repartidores)
+export const empezarAPreparar = (id) => pedir(`/comercios/pedidos/${id}/preparar`, { metodo: 'PATCH' })
+
+//   en_preparacion -> preparado
 export const marcarPreparado = (id) => pedir(`/comercios/pedidos/${id}/subir`, { metodo: 'PATCH' })
 
 // Catálogo propio, incluidos los dados de baja

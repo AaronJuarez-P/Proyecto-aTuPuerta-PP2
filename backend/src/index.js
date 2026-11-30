@@ -20,7 +20,9 @@ if (faltantes.length > 0) {
 
 const http = require("http");
 const app = require("./app");
+const database = require("./database/database");
 const { inicializarTiempoReal } = require("./services/tiemporeal.service");
+const { estadosQueFaltanEnLaBase } = require("./services/esquema.service");
 
 // Una promesa rechazada que nadie atrapa voltea el proceso de Node. Todas las emisiones
 // y pushes ya llevan su .catch, pero si se escapa una, que quede en el log con su causa
@@ -39,6 +41,30 @@ const servidor = http.createServer(app);
 
 inicializarTiempoReal(servidor);
 
-servidor.listen(app.get("port"), () => {
-  console.log(`Servidor corriendo en puerto ${app.get("port")}`);
-});
+// 30/11: antes de atender pedidos se mira que la base conozca todos los estados de pedido. Si le
+// falta la migracion 20261130_aceptar_pedido.sql, XAMPP (sin modo estricto) guardaria los pedidos
+// con el estado vacio en vez de dar error, asi que es mejor no arrancar y decir que falta.
+// Si no se puede preguntar (la base esta apagada) se arranca igual, como siempre: cada request
+// va a contestar su error de conexion.
+const arrancar = async () => {
+  try {
+    const estadosFaltantes = await estadosQueFaltanEnLaBase(database);
+
+    if (estadosFaltantes.length > 0) {
+      console.error(
+        `A la base de datos le faltan estados de pedido (${estadosFaltantes.join(", ")}). ` +
+        "Corré backend/scripts/migraciones/20261130_aceptar_pedido.sql (phpMyAdmin -> tu base -> Importar) " +
+        "y reiniciá el backend. Sin eso los pedidos se guardarían con el estado vacío."
+      );
+      process.exit(1);
+    }
+  } catch (error) {
+    console.error("No pude verificar el esquema de la base de datos:", error.message);
+  }
+
+  servidor.listen(app.get("port"), () => {
+    console.log(`Servidor corriendo en puerto ${app.get("port")}`);
+  });
+};
+
+arrancar();

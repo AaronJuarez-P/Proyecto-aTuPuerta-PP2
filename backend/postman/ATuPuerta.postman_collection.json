@@ -72,6 +72,10 @@
       "value": ""
     },
     {
+      "key": "pedido_para_aceptar",
+      "value": ""
+    },
+    {
       "key": "token_vivero",
       "value": ""
     },
@@ -1216,7 +1220,7 @@
     },
     {
       "name": "05 · Carrito y pedidos (CU05, CU06)",
-      "description": "Solo clientes. Confirmar crea un pedido por comercio, en pago_espera, y descuenta el stock.",
+      "description": "Solo clientes. Confirmar crea un pedido por comercio, en pago_espera (o en por_aceptar si es en efectivo), y descuenta el stock.",
       "item": [
         {
           "name": "Agregar al carrito",
@@ -1362,6 +1366,35 @@
           }
         },
         {
+          "name": "Agregar un cuaderno para pagar en efectivo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_maria}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/carrito/agregar",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id_producto\": 4,\n  \"cantidad\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Confirmar el carrito anterior lo dejó vacío: hay que cargarlo de nuevo para confirmar en efectivo. Es un cuaderno de la librería (comercio 2)."
+          }
+        },
+        {
           "name": "Confirmar el carrito en efectivo",
           "request": {
             "method": "POST",
@@ -1387,7 +1420,7 @@
                 }
               }
             },
-            "description": "Con efectivo el pedido no espera ningún pago: sale directo a en_preparacion y se cobra cuando el repartidor confirma la entrega. Guarda el id del primer pedido en {{pedido_efectivo}} para probar que no se paga online (carpeta 06)."
+            "description": "Con efectivo el pedido no espera ningún pago: le llega directo al comercio (por_aceptar), que lo tiene que aceptar y preparar, y se cobra cuando el repartidor confirma la entrega. Guarda el id del primer pedido en {{pedido_efectivo}} para probar que no se paga online (carpeta 06), y el de la librería en {{pedido_para_aceptar}}, que la carpeta 07 acepta y prepara."
           },
           "event": [
             {
@@ -1399,8 +1432,13 @@
                   "const datos = pm.response.json().datos;",
                   "if (pm.response.code === 201 && datos && datos.pedidos && datos.pedidos[0]) {",
                   "    pm.collectionVariables.set(\"pedido_efectivo\", datos.pedidos[0].pedidoId);",
+                  "    // y el de la librería (comercio 2): es el que la carpeta 07 acepta y empieza a preparar",
+                  "    const deLaLibreria = datos.pedidos.find((p) => String(p.comercioId) === \"2\");",
+                  "    if (deLaLibreria) {",
+                  "        pm.collectionVariables.set(\"pedido_para_aceptar\", deLaLibreria.pedidoId);",
+                  "    }",
                   "}",
-                  "pm.test(\"el pedido sale en preparación\", () => pm.expect(datos.pedidos[0].estado).to.eql(\"en_preparacion\"));"
+                  "pm.test(\"el pedido le llega al comercio, por aceptar\", () => pm.expect(datos.pedidos[0].estado).to.eql(\"por_aceptar\"));"
                 ]
               }
             }
@@ -1651,6 +1689,66 @@
       "description": "",
       "item": [
         {
+          "name": "Aceptar un pedido nuevo",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_libreria}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/comercios/pedidos/{{pedido_para_aceptar}}/aceptar",
+            "description": "por_aceptar -> aceptado. El pedido le llega al comercio cuando se aprueba el pago o se confirma el carrito en efectivo: acá lo acepta. Avisa al cliente. Todavía no lo ve ninguna repartidora. Usa el pedido de la librería que guardó la carpeta 05 en {{pedido_para_aceptar}}."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const datos = pm.response.json().datos;",
+                  "pm.test(\"el comercio lo acepta\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(datos.estado).to.eql(\"aceptado\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Empezar a preparar un pedido",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_libreria}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/comercios/pedidos/{{pedido_para_aceptar}}/preparar",
+            "description": "aceptado -> en_preparacion. Avisa al cliente y es recién ahora que los repartidores ven el pedido en su lista. Si el pedido todavía está por_aceptar, da 409: hay que aceptarlo primero."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const datos = pm.response.json().datos;",
+                  "pm.test(\"el comercio empieza a prepararlo\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(datos.estado).to.eql(\"en_preparacion\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Marcar un pedido como preparado",
           "request": {
             "method": "PATCH",
@@ -1662,7 +1760,7 @@
               }
             ],
             "url": "{{baseUrl}}/comercios/pedidos/3/subir",
-            "description": "en_preparacion -> preparado. Avisa al cliente y a los repartidores."
+            "description": "en_preparacion -> preparado. Avisa al cliente y a los repartidores. Usa el pedido 3 de la semilla, que ya está en preparación."
           }
         },
         {
@@ -1677,7 +1775,7 @@
               }
             ],
             "url": "{{baseUrl}}/comercio/ventas?estado=&desde=&hasta=&pagina=1",
-            "description": "Pedidos pagados del comercio + resumen. Con ?estado=en_preparacion, la bandeja de pedidos a preparar."
+            "description": "Pedidos pagados del comercio + resumen. Con ?estado=por_aceptar, la bandeja de pedidos nuevos; con ?estado=aceptado o ?estado=en_preparacion, los que hay que preparar."
           }
         },
         {
@@ -1754,7 +1852,7 @@
               }
             ],
             "url": "{{baseUrl}}/pedido/listar",
-            "description": "Pagados (en_preparacion o preparado) y sin repartidor."
+            "description": "El comercio ya los está preparando o ya los dejó listos (en_preparacion o preparado) y sin repartidor. Un pedido por_aceptar o aceptado todavía no aparece."
           }
         },
         {
@@ -3039,7 +3137,7 @@
     },
     {
       "name": "17 · Calificaciones",
-      "description": "Solo clientes califican, y solo un pedido ENTREGADO, una vez. Se corre en orden y arma su propio pedido: los pasos 1 a 5 dejan uno en camino con su código y el 7 lo entrega, así que necesita a Lucía sin ningún pedido en curso (si viene de las carpetas 08 y 09 con uno a medias, entregalo antes o reimportá la base). Guarda el pedido en {{pedido_calificar}} y su código en {{codigo_calificar}}. El detalle caso por caso está en `postman/backend-calificaciones.js`.",
+      "description": "Solo clientes califican, y solo un pedido ENTREGADO, una vez. Se corre en orden y arma su propio pedido: los pasos 1 a 5 (con la librería aceptándolo y preparándolo en el 2b y el 2c) dejan uno en camino con su código y el 7 lo entrega, así que necesita a Lucía sin ningún pedido en curso (si viene de las carpetas 08 y 09 con uno a medias, entregalo antes o reimportá la base). Guarda el pedido en {{pedido_calificar}} y su código en {{codigo_calificar}}. El detalle caso por caso está en `postman/backend-calificaciones.js`.",
       "item": [
         {
           "name": "1 · María agrega un cuaderno de la librería",
@@ -3096,7 +3194,7 @@
                 }
               }
             },
-            "description": "En efectivo el pedido sale directo a preparación: no hace falta pagar online. Guarda el pedido de la librería en {{pedido_calificar}}."
+            "description": "En efectivo el pedido le llega directo al comercio (por_aceptar): no hace falta pagar online, pero la librería lo tiene que aceptar y preparar (pasos 2b y 2c). Guarda el pedido de la librería en {{pedido_calificar}}."
           },
           "event": [
             {
@@ -3110,7 +3208,67 @@
                   "if (pm.response.code === 201 && pedido) {",
                   "    pm.collectionVariables.set(\"pedido_calificar\", pedido.pedidoId);",
                   "}",
-                  "pm.test(\"el pedido de la librería sale en preparación\", () => pm.expect(pedido.estado).to.eql(\"en_preparacion\"));"
+                  "pm.test(\"el pedido de la librería le llega al comercio, por aceptar\", () => pm.expect(pedido.estado).to.eql(\"por_aceptar\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2b · La librería acepta el pedido",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_libreria}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/comercios/pedidos/{{pedido_calificar}}/aceptar",
+            "description": "por_aceptar -> aceptado. Sin esto Lucía no puede tomar el pedido: todavía no lo ve."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const datos = pm.response.json().datos;",
+                  "pm.test(\"la librería lo acepta\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(datos.estado).to.eql(\"aceptado\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2c · La librería empieza a prepararlo",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_libreria}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/comercios/pedidos/{{pedido_calificar}}/preparar",
+            "description": "aceptado -> en_preparacion. Recién ahora lo ven los repartidores."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const datos = pm.response.json().datos;",
+                  "pm.test(\"la librería empieza a prepararlo\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(datos.estado).to.eql(\"en_preparacion\");",
+                  "});"
                 ]
               }
             }

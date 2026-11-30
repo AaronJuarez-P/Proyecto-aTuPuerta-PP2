@@ -4,6 +4,8 @@
 // tono decide el color del cartelito (ver .estado-badge en Comunes.css)
 export const ESTADOS_PEDIDO = {
   pago_espera: { etiqueta: 'Esperando pago', tono: 'espera' },
+  por_aceptar: { etiqueta: 'Por aceptar', tono: 'espera' },
+  aceptado: { etiqueta: 'Aceptado', tono: 'proceso' },
   en_preparacion: { etiqueta: 'En preparación', tono: 'proceso' },
   preparado: { etiqueta: 'Listo para retirar', tono: 'listo' },
   en_camino: { etiqueta: 'En camino', tono: 'camino' },
@@ -13,9 +15,18 @@ export const ESTADOS_PEDIDO = {
 
 // El recorrido normal de un pedido, para la línea de tiempo del detalle
 // (ver "Ciclo de vida del pedido" en backend/readme.md)
-export const RECORRIDO_PEDIDO = ['pago_espera', 'en_preparacion', 'preparado', 'en_camino', 'entregado']
+export const RECORRIDO_PEDIDO = ['pago_espera', 'por_aceptar', 'aceptado', 'en_preparacion', 'preparado', 'en_camino', 'entregado']
 
 export const ESTADOS_TERMINALES = ['entregado', 'cancelado']
+
+// Los estados en que el comercio tiene un paso para hacer con el pedido: aceptarlo, empezar a
+// prepararlo o marcarlo listo (ver components/AccionPedidoComercio, que tiene una acción por cada uno)
+export const ESTADOS_CON_ACCION_DEL_COMERCIO = ['por_aceptar', 'aceptado', 'en_preparacion']
+
+// Los estados en que el pedido ya le llegó al comercio y todavía no lo marcó listo ni lo tomó una
+// repartidora: ahí el cliente puede cancelarlo durante unos minutos (ver ESTADOS_CON_PLAZO_PARA_CANCELAR
+// en backend/src/services/pedido.service.js)
+export const ESTADOS_CON_PLAZO_PARA_CANCELAR = ['por_aceptar', 'aceptado', 'en_preparacion']
 
 export const ESTADOS_PAGO = {
   pendiente: { etiqueta: 'Pendiente', tono: 'espera' },

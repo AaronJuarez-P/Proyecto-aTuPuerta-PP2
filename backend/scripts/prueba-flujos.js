@@ -123,6 +123,16 @@ const login = async (ruta, body) => {
     return respuesta.json?.datos?.token;
 };
 
+// Lo que hace el comercio con un pedido recien pagado (o confirmado en efectivo) para que una
+// repartidora lo pueda tomar (30/11): aceptarlo y empezar a prepararlo. Antes el pedido entraba
+// solo a preparacion apenas se pagaba.
+const aceptarYPreparar = async (nombre, pedidoId, tokenComercio) => {
+    await esperar(`el comercio acepta el pedido (${nombre})`, "PATCH", `/comercios/pedidos/${pedidoId}/aceptar`,
+        { token: tokenComercio }, 200);
+    await esperar(`y empieza a prepararlo (${nombre})`, "PATCH", `/comercios/pedidos/${pedidoId}/preparar`,
+        { token: tokenComercio }, 200);
+};
+
 // Registra un cliente por el camino que tenga prendido el backend. Devuelve el codigo de
 // verificacion que hay que mandar a /registro/verificar, o null si no hace falta porque
 // la cuenta ya quedo creada (EMAIL_MODO=off).
@@ -262,18 +272,31 @@ const main = async () => {
     await esperar("pagar", "POST", "/pedidos/5/pagar", { token: maria }, 201);
     await esperar("simular aprobado", "POST", "/pagos/simular", { token: maria, body: { pedido_id: 5, resultado: "approved" } }, 200,
         (datos) => datos.resultado === "aprobado");
-    await esperar("pago consultado", "GET", "/pedidos/5/pago", { token: maria }, 200,
-        (datos) => datos.pago.estado === "aprobado" && datos.pedido.estado === "en_preparacion");
+    await esperar("pago consultado: el pedido espera que el comercio lo acepte", "GET", "/pedidos/5/pago", { token: maria }, 200,
+        (datos) => datos.pago.estado === "aprobado" && datos.pedido.estado === "por_aceptar");
     await esperar("aviso de pago aprobado al cliente", "GET", "/notificaciones", { token: maria }, 200,
         (datos) => datos.notificaciones.some((n) => n.tipo === "pago_aprobado"));
 
+    // El comercio atiende el pedido en tres pasos (30/11): lo acepta, empieza a prepararlo y lo marca
+    // listo. Recien al empezar a prepararlo lo puede ver una repartidora.
+    await esperar("la libreria ve lo que tiene que aceptar", "GET", "/comercio/ventas?estado=por_aceptar", { token: libreria }, 200,
+        (datos) => datos.ventas.map((v) => v.id).join(",") === "5");
+    await esperar("y lo que ya esta preparando: solo el de la semilla", "GET", "/comercio/ventas?estado=en_preparacion", { token: libreria }, 200,
+        (datos) => datos.ventas.map((v) => v.id).join(",") === "3");
+    await esperar("Lucia entra en servicio", "PATCH", "/repartidor/disponibilidad", { token: lucia, body: { disponible: true } }, 200);
+    await esperar("Lucia todavia no ve el pedido 5: el comercio no lo aceptó", "GET", "/pedido/listar", { token: lucia }, 200,
+        (datos) => !datos.pedidos.some((p) => p.id === 5) && datos.pedidos.some((p) => p.id === 3));
+    await esperar("otro comercio no lo puede aceptar", "PATCH", "/comercios/pedidos/5/aceptar", { token: ferreteria }, 403);
+    await esperar("la libreria lo acepta", "PATCH", "/comercios/pedidos/5/aceptar", { token: libreria }, 200,
+        (datos) => datos.pedidoId === 5 && datos.estado === "aceptado");
+    await esperar("y empieza a prepararlo", "PATCH", "/comercios/pedidos/5/preparar", { token: libreria }, 200,
+        (datos) => datos.pedidoId === 5 && datos.estado === "en_preparacion");
     await esperar("la libreria ve lo que tiene que preparar", "GET", "/comercio/ventas?estado=en_preparacion", { token: libreria }, 200,
         (datos) => datos.ventas.map((v) => v.id).sort().join(",") === "3,5");
     await esperar("otro comercio no lo puede subir", "PATCH", "/comercios/pedidos/5/subir", { token: ferreteria }, 403);
     await esperar("la libreria lo marca preparado", "PATCH", "/comercios/pedidos/5/subir", { token: libreria }, 200);
     await esperar("no se marca dos veces", "PATCH", "/comercios/pedidos/5/subir", { token: libreria }, 409);
 
-    await esperar("Lucia entra en servicio", "PATCH", "/repartidor/disponibilidad", { token: lucia, body: { disponible: true } }, 200);
     await esperar("ve el preparado y el en_preparacion", "GET", "/pedido/listar", { token: lucia }, 200,
         (datos) => datos.pedidos.some((p) => p.id === 5 && p.estado === "preparado") &&
                    datos.pedidos.some((p) => p.id === 3 && p.estado === "en_preparacion"));
@@ -433,7 +456,9 @@ const main = async () => {
         (datos) => datos.pedidos.map((p) => p.id).sort().join(",") === "1,2,3" &&
                    datos.resumen_por_estado.total === 5 && datos.resumen_por_estado.cancelado === 1);
     await esperar("detalle con la auditoria completa", "GET", "/admin/pedidos/5", { token: admin }, 200,
-        (datos) => datos.pedido.auditoria.length === 6 && datos.pedido.pago.estado === "aprobado" &&
+        (datos) => datos.pedido.auditoria.length === 8 && datos.pedido.pago.estado === "aprobado" &&
+                   datos.pedido.auditoria.some((a) => a.detalle === "por_aceptar -> aceptado") &&
+                   datos.pedido.auditoria.some((a) => a.detalle === "aceptado -> en_preparacion") &&
                    datos.pedido.auditoria.some((a) => a.detalle === "en_preparacion -> preparado") &&
                    datos.pedido.auditoria.some((a) => a.detalle === "retirado del comercio"));
     await esperar("cancelar un pedido en camino", "PATCH", "/admin/pedidos/1/cancelar",
@@ -495,7 +520,7 @@ const main = async () => {
     await esperar("auditoria de productos del comercio", "GET", "/admin/auditoria/productos?comercioId=1", { token: admin }, 200,
         (datos) => datos.auditoria.length >= 1 && datos.auditoria[0].accion === "UPDATE" && datos.auditoria[0].usuario === "Ferretería Central");
     await esperar("auditoria del pedido 5", "GET", "/admin/auditoria/pedidos?pedidoId=5", { token: admin }, 200,
-        (datos) => datos.paginacion.total === 6);
+        (datos) => datos.paginacion.total === 8);
     await esperar("accion invalida", "GET", "/admin/auditoria/pedidos?accion=BORRAR", { token: admin }, 400);
 
     // -----------------------------------------------------------------------
@@ -857,15 +882,15 @@ const main = async () => {
         (datos) => datos.resultado === "aprobado");
     await esperar("el pago queda como tarjeta de credito, por productos mas envio", "GET", `/pedidos/${pedidoTarjeta?.pedidoId}/pago`, { token: maria }, 200,
         (datos) => datos.pago.metodo === "tarjeta_credito" && datos.pago.estado === "aprobado" &&
-                   mismoMonto(datos.pago.monto, datos.pedido.total_a_pagar) && datos.pedido.estado === "en_preparacion");
+                   mismoMonto(datos.pago.monto, datos.pedido.total_a_pagar) && datos.pedido.estado === "por_aceptar");
 
-    // --- Efectivo: se paga al recibir, el pedido sale directo a preparacion ---
+    // --- Efectivo: se paga al recibir, el pedido sale directo al comercio (por aceptar) ---
     await esperar("María agrega un cuaderno y un martillo", "POST", "/carrito/agregar", { token: maria, body: { id_producto: 4, cantidad: 1 } }, 201);
     await esperar("(el martillo es de la ferreteria)", "POST", "/carrito/agregar", { token: maria, body: { id_producto: 1, cantidad: 1 } }, 201);
-    const confirmadoEfectivo = await esperar("confirmar en efectivo: dos pedidos que ya se preparan", "POST", "/carrito/confirmar",
+    const confirmadoEfectivo = await esperar("confirmar en efectivo: dos pedidos que esperan al comercio", "POST", "/carrito/confirmar",
         { token: maria, body: { metodo_pago: "efectivo" } }, 201,
         (datos) => datos.pedidos.length === 2 &&
-                   datos.pedidos.every((p) => p.metodo_pago === "efectivo" && p.estado === "en_preparacion" && p.costo_envio > 0));
+                   datos.pedidos.every((p) => p.metodo_pago === "efectivo" && p.estado === "por_aceptar" && p.costo_envio > 0));
     const pedidosEfectivo = confirmadoEfectivo.json?.datos?.pedidos ?? [];
     const pedidoLibreria = pedidosEfectivo.find((p) => String(p.comercioId) === "2");
     const pedidoFerreteria = pedidosEfectivo.find((p) => String(p.comercioId) === "1");
@@ -873,14 +898,14 @@ const main = async () => {
     const idF = pedidoFerreteria?.pedidoId;
 
     await esperar("su pago es en efectivo y queda pendiente", "GET", `/pedidos/${idL}`, { token: maria }, 200,
-        (datos) => datos.pedido.estado === "en_preparacion" && datos.pedido.metodo_pago === "efectivo" &&
+        (datos) => datos.pedido.estado === "por_aceptar" && datos.pedido.metodo_pago === "efectivo" &&
                    datos.pedido.pago.metodo === "efectivo" && datos.pedido.pago.estado === "pendiente" &&
                    mismoMonto(datos.pedido.pago.monto, datos.pedido.total_a_pagar));
     await esperar("no se paga online", "POST", `/pedidos/${idL}/pagar`, { token: maria }, 409);
     await esperar("ni se simula el pago", "POST", "/pagos/simular", { token: maria, body: { pedido_id: idL, resultado: "approved" } }, 409);
     await esperar("el pago sigue pendiente", "GET", `/pedidos/${idL}/pago`, { token: maria }, 200,
         (datos) => datos.pago.estado === "pendiente" && datos.pago.metodo === "efectivo");
-    // Con la ventana de cancelacion (los primeros minutos en preparacion), el cliente SI puede
+    // Con la ventana de cancelacion (los primeros minutos desde que el pedido le llega al comercio), el cliente SI puede
     // cancelar un pedido en efectivo recien confirmado: ese caso se prueba en "Cancelacion del
     // cliente". Aca solo se comprueba que se ofrece, sin cancelarlo, porque este pedido se
     // entrega mas abajo.
@@ -895,7 +920,12 @@ const main = async () => {
     // cerrarla dejo de estar en servicio: entra de nuevo y se pone disponible, como haria ella.
     const luciaDeNuevo = await login("/inicioSesionRepartidor", { email: "lucia.repartidor@test.com", contrasena: CONTRASENA });
     await esperar("Lucia vuelve a ponerse en servicio", "PATCH", "/repartidor/disponibilidad", { token: luciaDeNuevo, body: { disponible: true } }, 200);
-    await esperar("y los repartidores tambien", "GET", "/notificaciones", { token: luciaDeNuevo }, 200,
+    await esperar("los repartidores todavia no se enteran: el comercio no aceptó el pedido", "GET", "/notificaciones", { token: luciaDeNuevo }, 200,
+        (datos) => !datos.notificaciones.some((n) => n.mensaje.includes(`#${idL}`)));
+    await esperar("y Lucia no lo ve para tomar", "GET", "/pedido/listar", { token: luciaDeNuevo }, 200,
+        (datos) => !datos.pedidos.some((p) => p.id === idL));
+    await aceptarYPreparar("en efectivo", idL, libreria);
+    await esperar("los repartidores se enteran cuando el comercio empieza a prepararlo, y ven que se cobra en efectivo", "GET", "/notificaciones", { token: luciaDeNuevo }, 200,
         (datos) => datos.notificaciones.some((n) => n.mensaje.includes(`#${idL}`) && n.mensaje.includes("efectivo")));
 
     await esperar("Lucia ve que se cobra en efectivo y cuanto", "GET", "/pedido/listar", { token: luciaDeNuevo }, 200,
@@ -1019,8 +1049,9 @@ const main = async () => {
             { token: mariaDeNuevo, body: { id_producto: 4, cantidad: 1 } }, 201);
         const confirmado = await esperar(`y confirma en efectivo (${nombre})`, "POST", "/carrito/confirmar",
             { token: mariaDeNuevo, body: { metodo_pago: "efectivo" } }, 201,
-            (datos) => datos.pedidos.length === 1 && datos.pedidos[0].estado === "en_preparacion");
+            (datos) => datos.pedidos.length === 1 && datos.pedidos[0].estado === "por_aceptar");
         const id = confirmado.json?.datos?.pedidos?.[0]?.pedidoId;
+        await aceptarYPreparar(nombre, id, libreria);
         await esperar(`Lucía toma el pedido (${nombre})`, "PATCH", `/pedido/asignar/${id}`, { token: luciaDeNuevo }, 200);
         const detalle = await esperar(`María lee el código de entrega (${nombre})`, "GET", `/pedidos/${id}`, { token: mariaDeNuevo }, 200,
             (datos) => /^\d{8}$/.test(datos.pedido.codigo_entrega));
@@ -1282,8 +1313,8 @@ const main = async () => {
     await esperar("pagar el monto completo, propina incluida, se aprueba", "POST", "/pagos/simular",
         { token: mariaDeNuevo, body: { pedido_id: pedidoD?.pedidoId, resultado: "approved" } }, 200,
         (datos) => datos.resultado === "aprobado");
-    await esperar("el pedido entra a preparación con el pago por el total con propina", "GET", `/pedidos/${pedidoD?.pedidoId}`, { token: mariaDeNuevo }, 200,
-        (datos) => datos.pedido.estado === "en_preparacion" && datos.pedido.pago.estado === "aprobado" &&
+    await esperar("el pedido le llega al comercio con el pago por el total con propina", "GET", `/pedidos/${pedidoD?.pedidoId}`, { token: mariaDeNuevo }, 200,
+        (datos) => datos.pedido.estado === "por_aceptar" && datos.pedido.pago.estado === "aprobado" &&
                    mismoMonto(datos.pedido.pago.monto, pedidoD.total_a_pagar) && datos.pedido.propina === 1000);
     await esperar("un administrador lo cancela para dejar todo limpio: la devolución incluye todo lo pagado", "PATCH", `/admin/pedidos/${pedidoD?.pedidoId}/cancelar`,
         { token: admin, body: { motivo: "Prueba de la propina" } }, 200,
@@ -1296,7 +1327,7 @@ const main = async () => {
     await esperar("María agrega un cuaderno para pagar en efectivo", "POST", "/carrito/agregar", { token: mariaDeNuevo, body: { id_producto: 4, cantidad: 1 } }, 201);
     const confirmadoB = await esperar("confirmar en efectivo con 300 de propina", "POST", "/carrito/confirmar",
         { token: mariaDeNuevo, body: { metodo_pago: "efectivo", propina: 300 } }, 201,
-        (datos) => datos.pedidos.length === 1 && datos.pedidos[0].estado === "en_preparacion" && datos.pedidos[0].propina === 300 &&
+        (datos) => datos.pedidos.length === 1 && datos.pedidos[0].estado === "por_aceptar" && datos.pedidos[0].propina === 300 &&
                    mismoMonto(datos.pedidos[0].total_a_pagar, datos.pedidos[0].total + datos.pedidos[0].costo_envio + 300));
     const pedidoB = confirmadoB.json?.datos?.pedidos?.[0];
     const idB = pedidoB?.pedidoId;
@@ -1306,6 +1337,7 @@ const main = async () => {
     await esperar("el aviso le dice cuánto pagar, propina incluida", "GET", "/notificaciones", { token: mariaDeNuevo }, 200,
         (datos) => datos.notificaciones.some((n) => n.mensaje.includes(`#${idB}`) && n.mensaje.includes(`pagás $${pedidoB.total_a_pagar} en efectivo`)));
 
+    await aceptarYPreparar("propina B", idB, libreria);
     await esperar("Lucía ve la propina antes de tomar el pedido", "GET", "/pedido/listar", { token: luciaDeNuevo }, 200,
         (datos) => datos.pedidos.some((p) => p.id === idB && p.propina === 300 && mismoMonto(p.total_a_pagar, pedidoB.total_a_pagar)));
     await esperar("lo toma, y la respuesta trae la propina", "PATCH", `/pedido/asignar/${idB}`, { token: luciaDeNuevo }, 200,
@@ -1343,6 +1375,7 @@ const main = async () => {
         (datos) => datos.pedidos[0].propina === 10000 &&
                    mismoMonto(datos.pedidos[0].total_a_pagar, datos.pedidos[0].total + datos.pedidos[0].costo_envio + 10000));
     const idC = confirmadoC.json?.datos?.pedidos?.[0]?.pedidoId;
+    await aceptarYPreparar("propina C", idC, libreria);
     await esperar("Lucía toma el pedido", "PATCH", `/pedido/asignar/${idC}`, { token: luciaDeNuevo }, 200,
         (datos) => datos.pedido.propina === 10000);
     await esperar("un administrador lo cancela con la repartidora en camino", "PATCH", `/admin/pedidos/${idC}/cancelar`,
@@ -1368,8 +1401,8 @@ const main = async () => {
     // arriba. El cliente cancela su pedido en dos casos: mientras espera el pago (sin limite de
     // tiempo, como siempre) y durante los primeros minutos de preparacion (CANCELACION_MINUTOS,
     // 5 por defecto), si ninguna repartidora lo tomo y el comercio no lo marco listo. La ventana
-    // la abre cambiarEstadoPedido cuando el pedido entra a en_preparacion: por ahi pasan el pago
-    // aprobado y la confirmacion en efectivo. Si ya estaba pagado online, la devolucion es manual,
+    // la abre cambiarEstadoPedido cuando el pedido entra a por_aceptar (le llega al comercio): por ahi
+    // pasan el pago aprobado y la confirmacion en efectivo. Si ya estaba pagado online, la devolucion es manual,
     // igual que cuando cancela un administrador.
     //
     // No deja nada abierto: cada pedido se cancela o se entrega, y Lucia termina libre. La
@@ -1401,11 +1434,11 @@ const main = async () => {
         { token: mariaDeNuevo, body: { pedido_id: idOnline, resultado: "approved" } }, 200,
         (datos) => datos.resultado === "aprobado");
     await esperar("el detalle ofrece cancelarlo, con los segundos que quedan", "GET", `/pedidos/${idOnline}`, { token: mariaDeNuevo }, 200,
-        (datos) => datos.pedido.estado === "en_preparacion" && datos.pedido.se_puede_cancelar === true &&
+        (datos) => datos.pedido.estado === "por_aceptar" && datos.pedido.se_puede_cancelar === true &&
                    datos.pedido.segundos_para_cancelar > 0 && datos.pedido.segundos_para_cancelar <= 300);
     await esperar("otro cliente no lo puede cancelar", "PATCH", `/pedidos/${idOnline}/cancelar`, { token: juanDeNuevo }, 403);
     await esperar("María lo cancela: se le devuelve lo que pagó", "PATCH", `/pedidos/${idOnline}/cancelar`, { token: mariaDeNuevo }, 200,
-        (datos) => datos.pedido.estado === "cancelado" && datos.pedido.estado_anterior === "en_preparacion" &&
+        (datos) => datos.pedido.estado === "cancelado" && datos.pedido.estado_anterior === "por_aceptar" &&
                    datos.reembolso_manual === true &&
                    datos.mensaje === `Pedido cancelado. Te vamos a devolver $${pedidoOnline.total_a_pagar}: lo gestiona el equipo de ATuPuerta`);
     await esperar("queda cancelado, con el pago todavía aprobado y sin ofrecer cancelar de nuevo", "GET", `/pedidos/${idOnline}`, { token: mariaDeNuevo }, 200,
@@ -1439,7 +1472,7 @@ const main = async () => {
     const pedidoEfectivo = await confirmarCuaderno("en efectivo", "efectivo");
     const idEfectivo = pedidoEfectivo?.pedidoId;
     await esperar("se ofrece cancelarlo", "GET", `/pedidos/${idEfectivo}`, { token: mariaDeNuevo }, 200,
-        (datos) => datos.pedido.estado === "en_preparacion" && datos.pedido.se_puede_cancelar === true &&
+        (datos) => datos.pedido.estado === "por_aceptar" && datos.pedido.se_puede_cancelar === true &&
                    datos.pedido.segundos_para_cancelar > 0 && datos.pedido.segundos_para_cancelar <= 300);
     await esperar("un motivo vacío da 400 y no cancela nada", "PATCH", `/pedidos/${idEfectivo}/cancelar`,
         { token: mariaDeNuevo, body: { motivo: "   " } }, 400);
@@ -1458,6 +1491,7 @@ const main = async () => {
     // --- Ya lo tomó una repartidora: la salida es un reclamo ---
     const pedidoTomado = await confirmarCuaderno("que toma Lucía", "efectivo");
     const idTomado = pedidoTomado?.pedidoId;
+    await aceptarYPreparar("que toma Lucía", idTomado, libreria);
     await esperar("Lucía toma el pedido", "PATCH", `/pedido/asignar/${idTomado}`, { token: luciaDeNuevo }, 200);
     await esperar("el cliente ya no lo puede cancelar", "PATCH", `/pedidos/${idTomado}/cancelar`, { token: mariaDeNuevo }, 409,
         (datos) => datos.mensaje === "Un repartidor ya tomó tu pedido: para cancelarlo, hacé un reclamo");
@@ -1469,6 +1503,7 @@ const main = async () => {
     // --- Ya lo dejó listo el comercio: tampoco ---
     const pedidoListo = await confirmarCuaderno("que el comercio deja listo", "efectivo");
     const idListo = pedidoListo?.pedidoId;
+    await aceptarYPreparar("que el comercio deja listo", idListo, libreria);
     await esperar("la librería lo marca preparado", "PATCH", `/comercios/pedidos/${idListo}/subir`, { token: libreria }, 200);
     await esperar("el cliente ya no lo puede cancelar", "PATCH", `/pedidos/${idListo}/cancelar`, { token: mariaDeNuevo }, 409,
         (datos) => datos.mensaje.includes("preparado") && datos.mensaje.includes("terminó de prepararlo"));
@@ -1493,6 +1528,7 @@ const main = async () => {
     for (let vuelta = 1; vuelta <= 4; vuelta++) {
         const pedidoCarrera = await confirmarCuaderno(`carrera ${vuelta}`, "efectivo");
         const idCarrera = pedidoCarrera?.pedidoId;
+        await aceptarYPreparar(`carrera ${vuelta}`, idCarrera, libreria);
         const [cancelacion, toma] = await Promise.all([
             cancelarComoMaria(idCarrera),
             llamar("PATCH", `/pedido/asignar/${idCarrera}`, { token: luciaDeNuevo })
@@ -1523,6 +1559,199 @@ const main = async () => {
     await esperar("Lucía termina libre", "GET", "/repartidor/disponibilidad", { token: luciaDeNuevo }, 200,
         (datos) => datos.disponible === true);
     await esperar("de todos los pedidos de esta sección, solo los entregados se llevaron stock", "GET", "/productos/4", {}, 200,
+        (datos) => datos.producto.stock === stockAntesDeCancelar - entregados);
+
+    // -----------------------------------------------------------------------
+    seccion("El comercio acepta y prepara (30/11)");
+    // -----------------------------------------------------------------------
+    // Va despues de "Cancelacion del cliente" y antes de "Horarios", para no correr los ids de lo de
+    // arriba. Un pedido pagado (o en efectivo) ya no entra solo a preparacion: espera en por_aceptar
+    // (la bandeja "Nuevos" del comercio), pasa a aceptado cuando el comercio lo acepta y a
+    // en_preparacion cuando empieza a prepararlo, y recien ahi lo puede ver una repartidora. Los
+    // pasos del comercio son PATCH /comercios/pedidos/:id/aceptar y /preparar. El plazo para que el
+    // cliente cancele se abre al llegar a por_aceptar y sigue valiendo en aceptado y en_preparacion.
+    //
+    // No deja nada abierto: cada pedido se cancela al final, asi que el stock queda como estaba.
+    const enCursoAntes = (await llamar("GET", "/comercio/ventas", { token: libreria })).json?.datos?.resumen?.en_curso;
+
+    // --- Pagado online: espera al comercio, y los repartidores todavia no se enteran ---
+    const pedidoNuevo = await confirmarCuaderno("pagado online, para aceptar", "mercadopago");
+    const idNuevo = pedidoNuevo?.pedidoId;
+
+    // Si socket.io-client esta instalado, María mira el pedido en vivo: cada paso le llega sin refrescar
+    let socketNuevo = null;
+
+    if (io) {
+        socketNuevo = io(RAIZ, { auth: { token: mariaDeNuevo }, transports: ["websocket"], reconnection: false, timeout: 5000 });
+        const conecto = await new Promise((resolver) => {
+            socketNuevo.on("connect", () => resolver(true));
+            socketNuevo.on("connect_error", () => resolver(false));
+        });
+        verificar("socket: María conecta para seguir su pedido", conecto);
+
+        const ack = await new Promise((resolver) => socketNuevo.emit("seguir_pedido", { pedidoId: idNuevo }, resolver));
+        verificar("socket: sigue su pedido, que todavia espera el pago", ack?.codigo === 200 && ack?.datos?.estado === "pago_espera", JSON.stringify(ack));
+    }
+
+    // El proximo estado_actualizado que llegue por el socket (null si no hay socket o no llega en 4 segundos)
+    const proximoEvento = () => new Promise((resolver) => {
+        if (!socketNuevo) {
+            resolver(null);
+            return;
+        }
+
+        const plazo = setTimeout(() => resolver(null), 4000);
+        socketNuevo.once("estado_actualizado", (evento) => {
+            clearTimeout(plazo);
+            resolver(evento);
+        });
+    });
+    const verificarEvento = (descripcion, evento, estado, textoDelMensaje) => {
+        if (socketNuevo) {
+            verificar(`socket: ${descripcion}`,
+                evento?.pedido_id === idNuevo && evento?.estado === estado && String(evento?.mensaje).includes(textoDelMensaje),
+                JSON.stringify(evento));
+        }
+    };
+
+    await esperar("pagar", "POST", `/pedidos/${idNuevo}/pagar`, { token: mariaDeNuevo }, 201);
+    let evento = proximoEvento();
+    await esperar("simular el pago aprobado", "POST", "/pagos/simular",
+        { token: mariaDeNuevo, body: { pedido_id: idNuevo, resultado: "approved" } }, 200,
+        (datos) => datos.resultado === "aprobado");
+    verificarEvento("al aprobarse el pago le llega por_aceptar", await evento, "por_aceptar", "acepte");
+
+    await esperar("el pedido queda por aceptar, con el plazo para cancelar ya corriendo", "GET", `/pedidos/${idNuevo}`, { token: mariaDeNuevo }, 200,
+        (datos) => datos.pedido.estado === "por_aceptar" && datos.pedido.se_puede_cancelar === true &&
+                   datos.pedido.segundos_para_cancelar > 0 && datos.pedido.segundos_para_cancelar <= 300);
+    await esperar("al cliente le avisan que falta que el comercio lo acepte", "GET", "/notificaciones", { token: mariaDeNuevo }, 200,
+        (datos) => datos.notificaciones.some((n) => n.tipo === "pago_aprobado" && n.mensaje.includes(`#${idNuevo}`) && n.mensaje.includes("aceptar")));
+    await esperar("a la libreria, que lo tiene que aceptar", "GET", "/notificaciones", { token: libreria }, 200,
+        (datos) => datos.notificaciones.some((n) => n.tipo === "pedido_creado" && n.mensaje.includes(`#${idNuevo}`) && n.mensaje.includes("aceptalo")));
+    await esperar("los repartidores no se enteran todavia", "GET", "/notificaciones", { token: luciaDeNuevo }, 200,
+        (datos) => !datos.notificaciones.some((n) => n.mensaje.includes(`#${idNuevo}`)));
+    await esperar("Lucia no lo ve para tomar", "GET", "/pedido/listar", { token: luciaDeNuevo }, 200,
+        (datos) => !datos.pedidos.some((p) => p.id === idNuevo));
+    await esperar("ni lo puede tomar a mano: el comercio todavia no lo aceptó", "PATCH", `/pedido/asignar/${idNuevo}`, { token: luciaDeNuevo }, 409,
+        (datos) => datos.mensaje.includes("por_aceptar"));
+
+    // --- Quien puede aceptar, y que no se saltea ningun paso ---
+    await esperar("sin sesion no se acepta", "PATCH", `/comercios/pedidos/${idNuevo}/aceptar`, {}, 401);
+    await esperar("un cliente no acepta", "PATCH", `/comercios/pedidos/${idNuevo}/aceptar`, { token: mariaDeNuevo }, 403);
+    await esperar("otro comercio no acepta un pedido ajeno", "PATCH", `/comercios/pedidos/${idNuevo}/aceptar`, { token: ferreteria }, 403);
+    await esperar("un id que no es un numero", "PATCH", "/comercios/pedidos/abc/aceptar", { token: libreria }, 400);
+    await esperar("un pedido que no existe", "PATCH", "/comercios/pedidos/999999/aceptar", { token: libreria }, 404);
+    await esperar("otro comercio tampoco empieza a prepararlo", "PATCH", `/comercios/pedidos/${idNuevo}/preparar`, { token: ferreteria }, 403);
+    await esperar("empezar a preparar sin haber aceptado da 409", "PATCH", `/comercios/pedidos/${idNuevo}/preparar`, { token: libreria }, 409,
+        (datos) => datos.mensaje.includes("por_aceptar"));
+    await esperar("marcarlo listo sin haber aceptado tampoco", "PATCH", `/comercios/pedidos/${idNuevo}/subir`, { token: libreria }, 409);
+
+    // --- Aceptar ---
+    evento = proximoEvento();
+    await esperar("la libreria lo acepta", "PATCH", `/comercios/pedidos/${idNuevo}/aceptar`, { token: libreria }, 200,
+        (datos) => datos.pedidoId === idNuevo && datos.estado === "aceptado");
+    verificarEvento("al aceptarlo le llega aceptado", await evento, "aceptado", "aceptó");
+    await esperar("aceptarlo dos veces da 409", "PATCH", `/comercios/pedidos/${idNuevo}/aceptar`, { token: libreria }, 409,
+        (datos) => datos.mensaje.includes("aceptado"));
+    await esperar("el detalle del cliente dice aceptado y sigue ofreciendo cancelar", "GET", `/pedidos/${idNuevo}`, { token: mariaDeNuevo }, 200,
+        (datos) => datos.pedido.estado === "aceptado" && datos.pedido.se_puede_cancelar === true && datos.pedido.segundos_para_cancelar > 0);
+    await esperar("el seguimiento le explica que el comercio lo aceptó", "GET", `/pedidos/${idNuevo}/seguimiento`, { token: mariaDeNuevo }, 200,
+        (datos) => datos.pedido.estado === "aceptado" && datos.mensaje.includes("aceptó"));
+    await esperar("a María le llega el aviso", "GET", "/notificaciones", { token: mariaDeNuevo }, 200,
+        (datos) => datos.notificaciones.some((n) => n.tipo === "pedido_aceptado" && n.mensaje.includes(`#${idNuevo}`)));
+    await esperar("la libreria lo ve entre los aceptados", "GET", "/comercio/ventas?estado=aceptado", { token: libreria }, 200,
+        (datos) => datos.ventas.map((v) => v.id).join(",") === String(idNuevo));
+    await esperar("marcarlo listo sin haber empezado a prepararlo da 409", "PATCH", `/comercios/pedidos/${idNuevo}/subir`, { token: libreria }, 409,
+        (datos) => datos.mensaje.includes("aceptado"));
+    await esperar("Lucia todavia no lo ve: falta que empiece a prepararlo", "GET", "/pedido/listar", { token: luciaDeNuevo }, 200,
+        (datos) => !datos.pedidos.some((p) => p.id === idNuevo));
+    await esperar("ni lo puede tomar a mano estando aceptado", "PATCH", `/pedido/asignar/${idNuevo}`, { token: luciaDeNuevo }, 409,
+        (datos) => datos.mensaje.includes("aceptado"));
+
+    // --- Empezar a preparar: recien ahi lo ven los repartidores ---
+    evento = proximoEvento();
+    await esperar("la libreria empieza a prepararlo", "PATCH", `/comercios/pedidos/${idNuevo}/preparar`, { token: libreria }, 200,
+        (datos) => datos.pedidoId === idNuevo && datos.estado === "en_preparacion");
+    verificarEvento("y despues en_preparacion", await evento, "en_preparacion", "preparando");
+    await esperar("empezar dos veces da 409", "PATCH", `/comercios/pedidos/${idNuevo}/preparar`, { token: libreria }, 409,
+        (datos) => datos.mensaje.includes("en_preparacion"));
+    await esperar("y aceptarlo de nuevo tampoco", "PATCH", `/comercios/pedidos/${idNuevo}/aceptar`, { token: libreria }, 409);
+    await esperar("a María le llega el aviso de que lo están preparando", "GET", "/notificaciones", { token: mariaDeNuevo }, 200,
+        (datos) => datos.notificaciones.some((n) => n.tipo === "pedido_en_preparacion" && n.mensaje.includes(`#${idNuevo}`)));
+    await esperar("los repartidores se enteran ahora", "GET", "/notificaciones", { token: luciaDeNuevo }, 200,
+        (datos) => datos.notificaciones.some((n) => n.general && n.mensaje.includes(`#${idNuevo}`)));
+    await esperar("y Lucia lo ve para tomar, todavia preparandose", "GET", "/pedido/listar", { token: luciaDeNuevo }, 200,
+        (datos) => datos.pedidos.some((p) => p.id === idNuevo && p.estado === "en_preparacion"));
+    await esperar("el cliente todavia lo puede cancelar", "GET", `/pedidos/${idNuevo}`, { token: mariaDeNuevo }, 200,
+        (datos) => datos.pedido.estado === "en_preparacion" && datos.pedido.se_puede_cancelar === true);
+    await esperar("la auditoria deja cada paso del comercio", "GET", `/admin/pedidos/${idNuevo}`, { token: admin }, 200,
+        (datos) => datos.pedido.auditoria.some((a) => a.detalle === "pago_espera -> por_aceptar: pago aprobado") &&
+                   datos.pedido.auditoria.some((a) => a.detalle === "por_aceptar -> aceptado") &&
+                   datos.pedido.auditoria.some((a) => a.detalle === "aceptado -> en_preparacion"));
+
+    evento = proximoEvento();
+    await esperar("María lo cancela en preparación: pagó online, la devolución es manual", "PATCH", `/pedidos/${idNuevo}/cancelar`, { token: mariaDeNuevo }, 200,
+        (datos) => datos.pedido.estado_anterior === "en_preparacion" && datos.reembolso_manual === true);
+    verificarEvento("y le llega cancelado", await evento, "cancelado", "cancelado");
+
+    if (socketNuevo) {
+        socketNuevo.close();
+    }
+
+    // --- Cancelar estando aceptado: tambien vale, y el comercio ya no lo prepara ---
+    const pedidoAceptado = await confirmarCuaderno("que se acepta y se cancela", "efectivo");
+    const idAceptado = pedidoAceptado?.pedidoId;
+    await esperar("la libreria lo acepta", "PATCH", `/comercios/pedidos/${idAceptado}/aceptar`, { token: libreria }, 200);
+    await esperar("María lo cancela estando aceptado: en efectivo no hay devolución", "PATCH", `/pedidos/${idAceptado}/cancelar`, { token: mariaDeNuevo }, 200,
+        (datos) => datos.pedido.estado_anterior === "aceptado" && datos.reembolso_manual === false);
+    await esperar("a la libreria le llega el aviso: no lo prepares", "GET", "/notificaciones", { token: libreria }, 200,
+        (datos) => datos.notificaciones.some((n) => n.mensaje.includes(`#${idAceptado}`) && n.mensaje.includes("no lo prepares")));
+    await esperar("cancelado, el comercio ya no puede empezar a prepararlo", "PATCH", `/comercios/pedidos/${idAceptado}/preparar`, { token: libreria }, 409);
+
+    // --- Un pedido por aceptar cuenta como pedido en curso ---
+    const pedidoPorAceptar = await confirmarCuaderno("que espera al comercio", "efectivo");
+    const idPorAceptar = pedidoPorAceptar?.pedidoId;
+    await esperar("cuenta en el en_curso de la libreria", "GET", "/comercio/ventas", { token: libreria }, 200,
+        (datos) => datos.resumen.en_curso === enCursoAntes + 1);
+    await esperar("se lista con el estado por_aceptar", "GET", "/comercio/ventas?estado=por_aceptar", { token: libreria }, 200,
+        (datos) => datos.ventas.some((v) => v.id === idPorAceptar && v.estado === "por_aceptar"));
+    await esperar("un estado inventado sigue dando 400, y el mensaje nombra los nuevos", "GET", "/comercio/ventas?estado=perdido", { token: libreria }, 400,
+        (datos) => datos.mensaje.includes("por_aceptar") && datos.mensaje.includes("aceptado"));
+    await esperar("el historial del cliente tambien filtra por por_aceptar", "GET", "/pedidos?estado=por_aceptar", { token: mariaDeNuevo }, 200,
+        (datos) => datos.pedidos.some((p) => p.id === idPorAceptar));
+    await esperar("el administrador lo cuenta entre los pedidos por estado", "GET", "/admin/pedidos?activos=true", { token: admin }, 200,
+        (datos) => datos.resumen_por_estado.por_aceptar >= 1 && "aceptado" in datos.resumen_por_estado);
+    await esperar("y lo filtra por estado", "GET", "/admin/pedidos?estado=por_aceptar", { token: admin }, 200,
+        (datos) => datos.pedidos.some((p) => p.id === idPorAceptar));
+    await esperar("no se suspende la libreria con un pedido por aceptar", "PATCH", "/admin/comercios/2/estado",
+        { token: admin, body: { activo: false } }, 409, (datos) => datos.mensaje.includes(`#${idPorAceptar} por_aceptar`));
+    await esperar("ni la cuenta de la libreria", "PATCH", "/admin/usuarios/4/estado",
+        { token: admin, body: { activo: false } }, 409, (datos) => datos.mensaje.includes(`#${idPorAceptar} por_aceptar`));
+    await esperar("ni la cuenta de María, que lo espera", "PATCH", "/admin/usuarios/2/estado",
+        { token: admin, body: { activo: false } }, 409, (datos) => datos.mensaje.includes(`#${idPorAceptar} por_aceptar`));
+    await esperar("María lo cancela antes de que lo acepten", "PATCH", `/pedidos/${idPorAceptar}/cancelar`, { token: mariaDeNuevo }, 200,
+        (datos) => datos.pedido.estado_anterior === "por_aceptar");
+    await esperar("la libreria ya no lo puede aceptar", "PATCH", `/comercios/pedidos/${idPorAceptar}/aceptar`, { token: libreria }, 409,
+        (datos) => datos.mensaje.includes("cancelado"));
+
+    // --- La carrera: aceptar justo cuando el cliente cancela ---
+    // Pelean por la misma fila. Si cancela primero, aceptar da 409; si acepta primero, cancelar sigue
+    // valiendo (aceptado tiene plazo). Pase lo que pase: ninguno da 500 y el pedido termina cancelado.
+    for (let vuelta = 1; vuelta <= 3; vuelta++) {
+        const pedidoDisputado = await confirmarCuaderno(`aceptar contra cancelar ${vuelta}`, "efectivo");
+        const idDisputado = pedidoDisputado?.pedidoId;
+        const [aceptacion, cancelacion] = await Promise.all([
+            llamar("PATCH", `/comercios/pedidos/${idDisputado}/aceptar`, { token: libreria }),
+            cancelarComoMaria(idDisputado)
+        ]);
+        verificar(`vuelta ${vuelta}: cancelar siempre gana al final, y aceptar da 200 o 409 pero nunca 500`,
+            cancelacion.status === 200 && (aceptacion.status === 200 || aceptacion.status === 409),
+            `aceptar ${aceptacion.status}, cancelar ${cancelacion.status}: ${JSON.stringify([aceptacion.json, cancelacion.json])?.slice(0, 300)}`);
+        await esperar(`vuelta ${vuelta}: el pedido quedó cancelado`, "GET", `/pedidos/${idDisputado}`, { token: mariaDeNuevo }, 200,
+            (datos) => datos.pedido.estado === "cancelado");
+    }
+
+    await esperar("de todos los pedidos de esta sección, ninguno se llevó stock", "GET", "/productos/4", {}, 200,
         (datos) => datos.producto.stock === stockAntesDeCancelar - entregados);
 
     // -----------------------------------------------------------------------
@@ -1688,8 +1917,8 @@ const main = async () => {
     await esperar("y el pago se aprueba aunque el comercio esté cerrado", "POST", "/pagos/simular",
         { token: mariaDeNuevo, body: { pedido_id: pedidoAntesDeCerrar?.id, resultado: "approved" } }, 200,
         (datos) => datos.resultado === "aprobado");
-    await esperar("el pedido sigue su curso: en preparación", "GET", `/pedidos/${pedidoAntesDeCerrar?.id}`, { token: mariaDeNuevo }, 200,
-        (datos) => datos.pedido.estado === "en_preparacion");
+    await esperar("el pedido sigue su curso: le llega al comercio", "GET", `/pedidos/${pedidoAntesDeCerrar?.id}`, { token: mariaDeNuevo }, 200,
+        (datos) => datos.pedido.estado === "por_aceptar");
     await esperar("María lo cancela para dejar todo limpio", "PATCH", `/pedidos/${pedidoAntesDeCerrar?.id}/cancelar`, { token: mariaDeNuevo }, 200);
 
     // --- Al terminar: los dos comercios sin horario, y el carrito de María vacío ---

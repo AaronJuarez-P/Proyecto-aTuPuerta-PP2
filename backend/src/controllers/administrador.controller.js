@@ -13,6 +13,7 @@ const {
 } = require('../utils/validacion');
 const { geocodificarDireccion } = require('../services/maps.service');
 const { borrarImagenes } = require('../services/imagen.service');
+const { ESTADOS_EN_EL_COMERCIO } = require('../services/pedido.service');
 const {
     buscarCuenta,
     buscarPedidosEnCurso,
@@ -693,9 +694,9 @@ const cambiarEstadoComercio = async (req, res) => {
         if (!activo) {
             const [pendientes] = await connection.query(
                 `SELECT id, estado FROM pedidos
-                 WHERE comercio_id = ? AND estado IN ('en_preparacion', 'preparado')
+                 WHERE comercio_id = ? AND estado IN (?)
                  ORDER BY id ASC`,
-                [id]
+                [id, ESTADOS_EN_EL_COMERCIO]
             );
 
             if (pendientes.length > 0) {

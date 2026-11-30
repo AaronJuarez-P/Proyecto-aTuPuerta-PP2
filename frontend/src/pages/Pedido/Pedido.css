@@ -237,7 +237,10 @@
 
 .pedido-page .linea-tiempo {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  /* Una columna por paso, sea cual sea la cantidad: siete con pago online, seis en efectivo (no pasa
+     por "Esperando pago") */
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   gap: 8px;
   margin-top: 0;
   padding: 0;
@@ -515,8 +518,10 @@
   }
 }
 
-@media (max-width: 600px) {
+/* Siete pasos con su nombre ya no entran en fila por debajo de este ancho: pasan a una lista */
+@media (max-width: 720px) {
   .pedido-page .linea-tiempo {
+    grid-auto-flow: row;
     grid-template-columns: 1fr;
     justify-items: start;
   }
@@ -528,7 +533,9 @@
   .pedido-page .linea-tiempo li::before {
     display: none;
   }
+}
 
+@media (max-width: 600px) {
   .pedido-page .pedido-estado-actual {
     align-items: flex-start;
   }

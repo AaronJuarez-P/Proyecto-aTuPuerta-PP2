@@ -7,6 +7,7 @@ const {
 } = require('../utils/validacion');
 const {
     ESTADOS_PEDIDO,
+    ESTADOS_CON_PLAZO_PARA_CANCELAR,
     MINUTOS_PARA_CANCELAR,
     cancelarPedido,
     bloquearPagoDelPedido,
@@ -168,7 +169,7 @@ const obtenerMiPedido = async (req, res) => {
                     ${totalAPagarSql('pe')} AS total_a_pagar, pe.direccion_entrega, pe.codigo,
                     pe.motivo_cancelacion, pe.distancia_km, pe.tiempo_estimado,
                     pe.created_at, pe.updated_at, pe.repartidor_id,
-                    CASE WHEN pe.estado = 'en_preparacion'
+                    CASE WHEN pe.estado IN (?)
                          THEN GREATEST(TIMESTAMPDIFF(SECOND, NOW(), pe.cancelable_hasta), 0)
                     END AS segundos_para_cancelar,
                     co.id AS comercio_id, co.nombre AS comercio, co.direccion AS direccion_comercio,
@@ -178,7 +179,7 @@ const obtenerMiPedido = async (req, res) => {
              LEFT  JOIN repartidores re ON re.id = pe.repartidor_id
              LEFT  JOIN usuarios ur ON ur.id = re.usuario_id
              WHERE pe.id = ?`,
-            [id]
+            [ESTADOS_CON_PLAZO_PARA_CANCELAR, id]
         );
 
         if (pedidos.length === 0) {
@@ -193,14 +194,15 @@ const obtenerMiPedido = async (req, res) => {
 
         // Cuanto le queda para cancelarlo, calculado por la base con su NOW(): el front cuenta
         // hacia atras desde este numero y no con el reloj del navegador, que puede estar
-        // corrido. Solo tiene sentido en preparacion; null si el pedido no tiene ventana (los de
-        // antes de la cancelacion) o ya no esta ahi.
+        // corrido. Solo tiene sentido mientras el pedido esta en manos del comercio (por_aceptar,
+        // aceptado o en_preparacion); null si no tiene ventana (los de antes de la cancelacion) o
+        // ya no esta ahi.
         const segundosParaCancelar = segundos_para_cancelar === null ? null : Number(segundos_para_cancelar);
 
-        // Lo mismo que decide cancelarMiPedido: esperando el pago siempre; en preparacion solo
-        // si ninguna repartidora lo tomo y todavia queda tiempo
+        // Lo mismo que decide cancelarMiPedido: esperando el pago siempre; ya en manos del comercio
+        // solo si ninguna repartidora lo tomo y todavia queda tiempo
         const sePuedeCancelar = pedido.estado === 'pago_espera' ||
-            (pedido.estado === 'en_preparacion' && repartidor_id === null && segundosParaCancelar > 0);
+            (ESTADOS_CON_PLAZO_PARA_CANCELAR.includes(pedido.estado) && repartidor_id === null && segundosParaCancelar > 0);
 
         // imagen es la foto de hoy del producto, no la del momento de la compra: el pedido
         // guarda el precio, pero una foto no cambia lo que se compro
@@ -459,8 +461,8 @@ const repetirPedido = async (req, res) => {
 // caso termina en lo mismo, un reclamo: es la via cuando el pedido ya esta en manos de otro.
 const explicarCancelacionRechazada = (pedido) => {
     // Cuando una repartidora lo toma el pedido pasa a en_camino. El segundo chequeo es solo por
-    // las dudas: en preparacion no deberia tener repartidor
-    if (pedido.estado === 'en_camino' || (pedido.estado === 'en_preparacion' && pedido.repartidor_id !== null)) {
+    // las dudas: en manos del comercio no deberia tener repartidor
+    if (pedido.estado === 'en_camino' || (ESTADOS_CON_PLAZO_PARA_CANCELAR.includes(pedido.estado) && pedido.repartidor_id !== null)) {
         return "Un repartidor ya tomó tu pedido: para cancelarlo, hacé un reclamo";
     }
 
@@ -468,10 +470,10 @@ const explicarCancelacionRechazada = (pedido) => {
         return 'El pedido está en estado "preparado". El comercio ya terminó de prepararlo, así que ya no se cancela desde acá: hacé un reclamo';
     }
 
-    // En preparacion, sin repartidora, pero fuera de plazo (o sin ventana, como los pedidos de
-    // antes de la cancelacion)
-    if (pedido.estado === 'en_preparacion') {
-        return `Pasaron los ${MINUTOS_PARA_CANCELAR} minutos para cancelarlo y el comercio ya lo está preparando. Si tenés un problema, hacé un reclamo`;
+    // En manos del comercio (por aceptar, aceptado o en preparacion), sin repartidora, pero fuera
+    // de plazo (o sin ventana, como los pedidos de antes de la cancelacion)
+    if (ESTADOS_CON_PLAZO_PARA_CANCELAR.includes(pedido.estado)) {
+        return `Pasaron los ${MINUTOS_PARA_CANCELAR} minutos que tenías para cancelarlo, así que ya no se cancela desde acá. Si tenés un problema, hacé un reclamo`;
     }
 
     // entregado o cancelado: ya no hay nada que cancelar
@@ -486,10 +488,12 @@ const explicarCancelacionRechazada = (pedido) => {
 // - En pago_espera, sin limite de tiempo. confirmarCarrito descuenta el stock al crear el
 //   pedido, asi que un pedido que nunca se paga lo tenia reservado para siempre: esta es la
 //   salida.
-// - En en_preparacion, durante los primeros MINUTOS_PARA_CANCELAR minutos (29/11), si ninguna
-//   repartidora lo tomo. La ventana es pedidos.cancelable_hasta y la abre cambiarEstadoPedido
-//   al entrar a preparacion, tanto con el pago aprobado como en efectivo. Un pedido que el
-//   comercio ya marco listo, o que ya lleva una repartidora, ya no se cancela desde aca: la via
+// - Ya en manos del comercio (por_aceptar, aceptado o en_preparacion), durante los primeros
+//   MINUTOS_PARA_CANCELAR minutos (29/11), si ninguna repartidora lo tomo. La ventana es
+//   pedidos.cancelable_hasta y la abre cambiarEstadoPedido cuando el pedido le llega al comercio
+//   (por_aceptar), tanto con el pago aprobado como en efectivo; aceptarlo o empezar a prepararlo
+//   no la renueva. Un pedido que el comercio ya marco listo, o que ya lleva una repartidora, ya
+//   no se cancela desde aca: la via
 //   es un reclamo, y lo cancela un administrador (CU24).
 //
 // Si el pedido ya estaba pagado online, la devolucion del dinero es manual, igual que cuando
@@ -545,10 +549,10 @@ const cancelarMiPedido = async (req, res) => {
 
         const esperandoPago = pedido.estado === 'pago_espera';
         // en_plazo es NULL si el pedido no tiene ventana: Boolean(NULL) es false
-        const enPlazoEnPreparacion = pedido.estado === 'en_preparacion' &&
+        const enPlazoEnElComercio = ESTADOS_CON_PLAZO_PARA_CANCELAR.includes(pedido.estado) &&
             pedido.repartidor_id === null && Boolean(pedido.en_plazo);
 
-        if (!esperandoPago && !enPlazoEnPreparacion) {
+        if (!esperandoPago && !enPlazoEnElComercio) {
             await connection.rollback();
             return responderError(res, 409, explicarCancelacionRechazada(pedido));
         }

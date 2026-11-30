@@ -7,7 +7,7 @@
 // Igual que el resto de los servicios, las funciones reciben la CONEXION del
 // controlador como primer parametro para participar de su transaccion.
 
-const { cancelarPedido } = require('./pedido.service');
+const { cancelarPedido, ESTADOS_EN_EL_COMERCIO } = require('./pedido.service');
 
 // La cuenta con todos sus perfiles, en una sola consulta. Cada perfil es 1 a 1 con el
 // usuario (UNIQUE usuario_id en las cuatro tablas), asi que los LEFT JOIN no duplican.
@@ -64,8 +64,10 @@ const buscarCuenta = async (conexion, usuarioId) => {
 
 // Pedidos que quedarian trabados si la cuenta se suspende o se da de baja: los pagados
 // que todavia no terminaron y en los que este usuario tiene algo que hacer o que ver.
-// - como cliente: pagados y sin entregar (perderia el seguimiento de algo que pago);
-// - como comercio: pagados que todavia no salieron (los tiene que preparar);
+// - como cliente: pagados y sin entregar (perderia el seguimiento de algo que pago), desde que le
+//   llegan al comercio (por_aceptar) hasta que van en camino;
+// - como comercio: pagados que todavia no salieron (los tiene que aceptar, preparar o entregar a
+//   una repartidora): ESTADOS_EN_EL_COMERCIO;
 // - como repartidor: el que lleva en camino.
 //
 // Primero resuelve los ids de los perfiles y despues filtra pedidos por las columnas
@@ -85,11 +87,11 @@ const buscarPedidosEnCurso = async (conexion, usuarioId) => {
     const [pedidos] = await conexion.query(
         `SELECT id, estado
          FROM pedidos
-         WHERE (cliente_id = ? AND estado IN ('en_preparacion', 'preparado', 'en_camino'))
-            OR (comercio_id = ? AND estado IN ('en_preparacion', 'preparado'))
+         WHERE (cliente_id = ? AND estado IN (?))
+            OR (comercio_id = ? AND estado IN (?))
             OR (repartidor_id = ? AND estado = 'en_camino')
          ORDER BY id ASC`,
-        [cliente_id, comercio_id, repartidor_id]
+        [cliente_id, [...ESTADOS_EN_EL_COMERCIO, 'en_camino'], comercio_id, ESTADOS_EN_EL_COMERCIO, repartidor_id]
     );
 
     return pedidos;

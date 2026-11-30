@@ -13,30 +13,37 @@ const { registrarAuditoriaPedido } = require('./auditoria.service');
 const { actualizarDisponibilidad } = require('./repartidor.service');
 
 // El ENUM de la columna pedidos.estado
-const ESTADOS_PEDIDO = ['pago_espera', 'en_preparacion', 'preparado', 'en_camino', 'entregado', 'cancelado'];
+const ESTADOS_PEDIDO = ['pago_espera', 'por_aceptar', 'aceptado', 'en_preparacion', 'preparado', 'en_camino', 'entregado', 'cancelado'];
 
 // ---------------------------------------------------------------------------
-// Maquina de estados (semana 7)
+// Maquina de estados (semana 7; el comercio acepta antes de preparar, 30/11)
 //
-//   pago_espera -> en_preparacion -> preparado -> en_camino -> entregado
-//                       |                            ^
-//                       +----------------------------+
+//   pago_espera -> por_aceptar -> aceptado -> en_preparacion -> preparado -> en_camino -> entregado
+//                                                   |                            ^
+//                                                   +----------------------------+
 //
 //   y desde cualquier estado no terminal -> cancelado
 //
-// - pago_espera -> en_preparacion: se aprobo el pago (pago.controller.js).
+// - pago_espera -> por_aceptar: se aprobo el pago (pago.controller.js) o se confirmo el carrito
+//   en efectivo (carrito.controller.js). El pedido le llega al comercio, que todavia no sabe si
+//   lo va a atender, y NO lo ve ninguna repartidora.
+// - por_aceptar -> aceptado: el comercio lo acepta (aceptarPedido).
+// - aceptado -> en_preparacion: el comercio empieza a prepararlo (prepararPedido). Recien aca
+//   lo puede ver y tomar una repartidora.
 // - en_preparacion -> preparado: el comercio avisa que esta listo (subirPedido).
 // - en_preparacion | preparado -> en_camino: un repartidor lo toma. Puede tomarlo
 //   antes de que el comercio lo marque listo; el listado le dice cual de los dos es.
 // - en_camino -> entregado: el repartidor confirma con el codigo del cliente.
-// - cualquiera no terminal -> cancelado: pago rechazado, el cliente antes de pagar
-//   o un administrador (CU24).
+// - cualquiera no terminal -> cancelado: pago rechazado, el cliente (antes de pagar o en los
+//   primeros minutos) o un administrador (CU24).
 //
 // asignarPedidoARepartidor y confirmarEntregaPedido NO pasan por cambiarEstadoPedido
 // (ver mas abajo por que), pero sus WHERE tienen que respetar este mapa.
 // ---------------------------------------------------------------------------
 const TRANSICIONES_PEDIDO = {
-    pago_espera:    ['en_preparacion', 'cancelado'],
+    pago_espera:    ['por_aceptar', 'cancelado'],
+    por_aceptar:    ['aceptado', 'cancelado'],
+    aceptado:       ['en_preparacion', 'cancelado'],
     en_preparacion: ['preparado', 'en_camino', 'cancelado'],
     preparado:      ['en_camino', 'cancelado'],
     en_camino:      ['entregado', 'cancelado'],
@@ -47,18 +54,29 @@ const TRANSICIONES_PEDIDO = {
 // Estados de los que ya no se vuelve
 const ESTADOS_TERMINALES = ['entregado', 'cancelado'];
 
-// Desde donde un repartidor puede tomar el pedido (CU19, CU20)
+// Desde donde un repartidor puede tomar el pedido (CU19, CU20). Un pedido por_aceptar o aceptado
+// todavia no lo ve ninguna: el comercio tiene que empezar a prepararlo.
 const ESTADOS_PARA_REPARTIR = ['en_preparacion', 'preparado'];
+
+// En que estados el cliente todavia puede cancelar su pedido dentro del plazo de
+// CANCELACION_MINUTOS (ver cancelarMiPedido): desde que le llega al comercio hasta que lo marca
+// listo, y siempre que ninguna repartidora lo haya tomado (eso lo pasa a en_camino).
+const ESTADOS_CON_PLAZO_PARA_CANCELAR = ['por_aceptar', 'aceptado', 'en_preparacion'];
+
+// Los estados en los que un pedido pagado esta en manos del comercio. Mientras un comercio tenga
+// uno, no se lo puede suspender ni dar de baja su cuenta: el pedido quedaria trabado, porque ya
+// no podria aceptarlo, prepararlo ni marcarlo listo.
+const ESTADOS_EN_EL_COMERCIO = ['por_aceptar', 'aceptado', 'en_preparacion', 'preparado'];
 
 // Como eligio pagar el cliente en el checkout (el ENUM de pedidos.metodo_pago). mercadopago
 // y tarjeta_credito se pagan online, por MercadoPago (la tarjeta lo muestra limitado a
 // credito); efectivo se paga al recibir el pedido.
 const METODOS_PAGO = ['mercadopago', 'tarjeta_credito', 'efectivo'];
 
-// Cuantos minutos tiene el cliente para cancelar un pedido desde que entra a preparacion
-// (29/11), si ninguna repartidora lo tomo y el comercio no lo marco listo. Sale de
+// Cuantos minutos tiene el cliente para cancelar un pedido desde que le llega al comercio
+// (por_aceptar; 29/11), si ninguna repartidora lo tomo y el comercio no lo marco listo. Sale de
 // CANCELACION_MINUTOS y tiene que ser un entero mayor que 0: si falta o no sirve, vale 5.
-// Cada pedido guarda su plazo en pedidos.cancelable_hasta al entrar a preparacion, asi que
+// Cada pedido guarda su plazo en pedidos.cancelable_hasta al llegar a por_aceptar, asi que
 // cambiar esta variable no toca los que ya tienen su ventana.
 const MINUTOS_POR_DEFECTO_PARA_CANCELAR = 5;
 
@@ -114,12 +132,14 @@ const cambiarEstadoPedido = async (conexion, { pedidoId, nuevoEstado, usuarioId 
         [nuevoEstado, pedidoId, estadoActual]
     );
 
-    // La ventana para que el cliente cancele se abre aca, al entrar a preparacion, y no en quienes
-    // llaman: es la accion de entrada al estado, y por ahi pasan el pago aprobado
-    // (pago.controller.js) y la confirmacion en efectivo (carrito.controller.js). NOW() es el de
-    // la base, el mismo con el que despues se compara (ver cancelarMiPedido): no depende del
-    // reloj ni de la zona horaria del backend. Va en la misma transaccion que el cambio de estado.
-    if (nuevoEstado === 'en_preparacion') {
+    // La ventana para que el cliente cancele se abre aca, cuando el pedido le llega al comercio
+    // (por_aceptar), y no en quienes llaman: es la accion de entrada al estado, y por ahi pasan el
+    // pago aprobado (pago.controller.js) y la confirmacion en efectivo (carrito.controller.js).
+    // NOW() es el de la base, el mismo con el que despues se compara (ver cancelarMiPedido): no
+    // depende del reloj ni de la zona horaria del backend. Va en la misma transaccion que el
+    // cambio de estado. Aceptar y empezar a preparar NO la renuevan: el plazo corre desde que el
+    // pedido llega, no desde lo que haga el comercio.
+    if (nuevoEstado === 'por_aceptar') {
         await conexion.query(
             `UPDATE pedidos SET cancelable_hasta = NOW() + INTERVAL ? MINUTE WHERE id = ?`,
             [MINUTOS_PARA_CANCELAR, pedidoId]
@@ -485,6 +505,8 @@ module.exports = {
     TRANSICIONES_PEDIDO,
     ESTADOS_TERMINALES,
     ESTADOS_PARA_REPARTIR,
+    ESTADOS_CON_PLAZO_PARA_CANCELAR,
+    ESTADOS_EN_EL_COMERCIO,
     METODOS_PAGO,
     esTransicionValida,
     crearErrorPedido,

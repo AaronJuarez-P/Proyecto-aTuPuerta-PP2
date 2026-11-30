@@ -644,6 +644,9 @@
   gap: 6px;
   margin-bottom: 22px;
   border-bottom: 1px solid var(--border);
+  /* Si no entran todas (el comercio tiene cuatro, con contadores) se desplazan dentro de su barra: la
+     página nunca se ensancha por unas pestañas */
+  overflow-x: auto;
 }
 
 .pestana {
@@ -661,6 +664,13 @@
 .pestana.activa {
   border-bottom-color: var(--brand);
   color: var(--brand);
+}
+
+@media (max-width: 480px) {
+  .pestana {
+    padding: 10px 8px;
+    font-size: 0.9rem;
+  }
 }
 
 /* =========================================

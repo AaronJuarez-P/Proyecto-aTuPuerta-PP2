@@ -1,35 +1,20 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { Check, ReceiptText } from 'lucide-react'
-import { marcarPreparado, obtenerVenta } from '../../api/comercio'
+import { ReceiptText } from 'lucide-react'
+import { obtenerVenta } from '../../api/comercio'
+import AccionPedidoComercio from '../../components/AccionPedidoComercio/AccionPedidoComercio'
 import { Cargando, EstadoBadge, EstadoVacio, MensajeError, Modal } from '../../components/Comunes/Comunes'
 import FormularioReclamo from '../../components/FormularioReclamo/FormularioReclamo'
-import { useAvisos } from '../../context/avisos'
 import { useCarga } from '../../hooks/useCarga'
+import { ESTADOS_CON_ACCION_DEL_COMERCIO } from '../../utils/estados'
 import { formatearFecha, formatearPrecio } from '../../utils/formato'
 
 // Detalle de una venta propia (GET /api/comercio/ventas/:id). También es a donde llevan
 // las notificaciones push de "pedido nuevo" (/comercio/pedidos/:id redirige acá).
 export default function ComercioVenta() {
   const { id } = useParams()
-  const avisar = useAvisos()
   const { datos, cargando, error, recargar } = useCarga(() => obtenerVenta(id), [id])
-  const [marcando, setMarcando] = useState(false)
   const [reclamando, setReclamando] = useState(false)
-
-  async function marcar() {
-    setMarcando(true)
-
-    try {
-      await marcarPreparado(id)
-      avisar(`Pedido #${id} listo: ya lo puede retirar un repartidor.`)
-      recargar()
-    } catch (errorMarcar) {
-      avisar(errorMarcar.message, 'error')
-    } finally {
-      setMarcando(false)
-    }
-  }
 
   const venta = datos?.venta
 
@@ -71,11 +56,9 @@ export default function ComercioVenta() {
                   <strong>{formatearPrecio(venta.total)}</strong>
                 </div>
 
-                {venta.estado === 'en_preparacion' && (
+                {ESTADOS_CON_ACCION_DEL_COMERCIO.includes(venta.estado) && (
                   <div className="acciones">
-                    <button type="button" className="boton boton-primario" disabled={marcando} onClick={marcar}>
-                      {marcando ? 'Marcando…' : <><Check size={18} /> Está listo para retirar</>}
-                    </button>
+                    <AccionPedidoComercio pedidoId={venta.id} estado={venta.estado} alAvanzar={recargar} />
                   </div>
                 )}
               </section>
