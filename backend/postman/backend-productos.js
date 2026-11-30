@@ -63,7 +63,8 @@
 //
 //## GET /api/comercios
 //
-//Query params opcionales: `categoria`, `buscar` (sobre el nombre), `pagina`, `limite`.
+//Query params opcionales: `categoria`, `buscar` (sobre el nombre), `orden`, `calificacion_min`,
+//`pagina`, `limite`.
 //
 //### Caso 1 — Listado completo
 //**Precondición:** base recién importada con los datos semilla.
@@ -75,13 +76,16 @@
 //  "estado": "exito",
 //  "datos": {
 //    "comercios": [
-//      { "id": 1, "nombre": "Ferretería Central", "categoria": "Ferretería", "direccion": "Av. Rivadavia 800, Santo Tomé", "horario_atencion": "Lun a Sáb 08:00-20:00" },
-//      { "id": 2, "nombre": "Librería del Sur", "categoria": "Librería", "direccion": "Mitre 450, Santo Tomé", "horario_atencion": "Lun a Vie 09:00-19:00" }
+//      { "id": 1, "nombre": "Ferretería Central", "categoria": "Ferretería", "direccion": "Av. Rivadavia 800, Santo Tomé", "horario_atencion": "Lun a Sáb 08:00-20:00", "logo": null, "calificacion_cantidad": 0, "calificacion_promedio": null },
+//      { "id": 2, "nombre": "Librería del Sur", "categoria": "Librería", "direccion": "Mitre 450, Santo Tomé", "horario_atencion": "Lun a Vie 09:00-19:00", "logo": null, "calificacion_cantidad": 0, "calificacion_promedio": null }
 //    ],
 //    "paginacion": { "pagina": 1, "limite": 20, "total": 2 }
 //  }
 //}
 //```
+//> Con la base recién importada nadie calificó todavía, así que los dos empatan en el orden por
+//> defecto (`recomendados`) y desempata el nombre: sale como siempre. Sin calificaciones,
+//> `calificacion_promedio` es `null` (no `0`) y `calificacion_cantidad`, `0`.
 //
 //---
 //
@@ -93,8 +97,8 @@
 //
 //### Caso 3 — Paginación
 //**Request:** `GET /api/comercios?limite=1&pagina=2`
-//**Respuesta esperada:** `200 OK` con 1 comercio (el segundo alfabéticamente) y
-//`paginacion: { "pagina": 2, "limite": 1, "total": 2 }`.
+//**Respuesta esperada:** `200 OK` con 1 comercio (el segundo del orden: la librería, con la base
+//recién importada) y `paginacion: { "pagina": 2, "limite": 1, "total": 2 }`.
 //> El `limite` tiene tope 100 y valor por defecto 20. Un `limite=999` se recorta a 100,
 //> y un `pagina=0` o `pagina=abc` cae al valor por defecto 1.
 //
@@ -108,11 +112,45 @@
 //
 //---
 //
+//### Caso 5 — Orden y calificación mínima
+//Dos parámetros más: `orden` (`recomendados`, el de por defecto, o `nombre`) y `calificacion_min` (un
+//entero de 1 a 5). Los dos también los acepta `GET /api/favoritos`, que arma la misma consulta.
+//
+//**Precondición:** la librería con dos calificaciones, 5 y 3 (promedio 4), y la ferretería sin ninguna:
+//es lo que deja `prueba-flujos.js` antes de esta parte. A mano se arma calificando dos pedidos
+//entregados de la librería, uno con 5 y otro con 3 (la carpeta "17 · Calificaciones" de la colección
+//deja el primero; ver `backend-calificaciones.js`).
+//
+//| Request | Respuesta esperada |
+//|---|---|
+//| `GET /api/comercios` | Primero la librería: los mejor calificados van adelante. Cada comercio trae `calificacion_promedio` y `calificacion_cantidad` |
+//| `GET /api/comercios?orden=recomendados` | Lo mismo que sin el parámetro |
+//| `GET /api/comercios?orden=nombre` | Alfabético: primero la ferretería |
+//| `GET /api/comercios?calificacion_min=4` | Solo la librería, con `paginacion.total: 1` |
+//| `GET /api/comercios?calificacion_min=5` | Ninguno: `comercios: []` y `total: 0` |
+//| `GET /api/comercios?calificacion_min=1` | Solo la librería: los comercios sin calificaciones no pasan ningún valor |
+//| `GET /api/comercios?calificacion_min=4&limite=1` | La librería sola, y `total: 1`: el total cuenta lo mismo que la lista |
+//| `GET /api/comercios?calificacion_min=0`, `6`, `abc`, `4.5` o `04` | `400`, `"calificacion_min tiene que ser un número entero de 1 a 5"` |
+//| `GET /api/comercios?orden=precio` | `400`, `"orden tiene que ser uno de: recomendados, nombre"` |
+//
+//> **"Recomendados" ordena por un promedio ajustado, no por el promedio común:**
+//> `(suma + 3 × 2) / (cantidad + 2)`, como si cada comercio arrancara con dos calificaciones de 3
+//> estrellas. Así un comercio con una sola calificación de 5 queda en 3,67 y no le gana a uno con 4,8
+//> sobre cincuenta (4,73). Un comercio sin calificaciones vale 3, y mientras nadie califique todos
+//> empatan y desempata el nombre. Lo que se muestra es siempre el promedio común.
+//>
+//> **`calificacion_min` compara el promedio de verdad, sin redondear** (`suma >= minimo × cantidad`): un
+//> comercio con 3,96 se ve como 4,0 pero no pasa el filtro de 4.
+//> El `orden` sale de una lista fija del backend: un valor que no es `recomendados` o `nombre` da `400`.
+//
+//---
+//
 //## GET /api/comercios/:id
 //
 //### Caso 1 — Detalle existente
 //**Request:** `GET /api/comercios/1`
-//**Respuesta esperada:** `200 OK` con `datos.comercio.nombre = "Ferretería Central"`.
+//**Respuesta esperada:** `200 OK` con `datos.comercio.nombre = "Ferretería Central"` y
+//`datos.comercio.calificacion = { "promedio": null, "cantidad": 0 }` (sin calificaciones todavía).
 //
 //---
 //

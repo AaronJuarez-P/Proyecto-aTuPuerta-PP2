@@ -47,6 +47,7 @@ export const subirImagenProducto = (id, imagen) =>
 
 export const quitarImagenProducto = (id) => pedir(`/productos/${id}/imagen`, { metodo: 'DELETE' })
 
+// -> { comercio: { ..., calificacion: { promedio, cantidad } } }
 export const obtenerPerfilComercio = () => pedir('/comercio/perfil')
 
 // Cualquier subconjunto de { nombre, categoria, direccion, horario_atencion }

@@ -78,6 +78,14 @@
     {
       "key": "producto_vivero",
       "value": ""
+    },
+    {
+      "key": "pedido_calificar",
+      "value": ""
+    },
+    {
+      "key": "codigo_calificar",
+      "value": ""
     }
   ],
   "item": [
@@ -846,6 +854,33 @@
             "method": "GET",
             "header": [],
             "url": "{{baseUrl}}/comercios?buscar=libr&pagina=1&limite=20"
+          }
+        },
+        {
+          "name": "Explorar comercios: los mejor calificados primero",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/comercios?orden=recomendados&pagina=1&limite=20",
+            "description": "`orden=recomendados` es el de por defecto. Ordena por un promedio ajustado, `(suma + 3 × 2) / (cantidad + 2)`: una sola calificación de 5 no le gana a un 4,8 sobre cincuenta. Mientras nadie califique, todos empatan y va por nombre. Cada comercio trae `calificacion_promedio` y `calificacion_cantidad`."
+          }
+        },
+        {
+          "name": "Explorar comercios: por nombre",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/comercios?orden=nombre",
+            "description": "`orden=nombre` es alfabético, sin mirar las calificaciones. Un `orden` que no sea `recomendados` o `nombre` da 400."
+          }
+        },
+        {
+          "name": "Explorar comercios: 4 estrellas o más",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/comercios?calificacion_min=4",
+            "description": "`calificacion_min` es un entero de 1 a 5 y se compara con el promedio de verdad, sin redondear: un 3,96 se ve como 4,0 pero no pasa. Los comercios sin calificaciones no pasan ningún valor. `paginacion.total` cuenta los que pasan el filtro."
           }
         },
         {
@@ -2672,6 +2707,495 @@
               }
             }
           ]
+        }
+      ]
+    },
+    {
+      "name": "16 · Favoritos",
+      "description": "Solo clientes: los favoritos son del cliente de la sesión (`{{token_maria}}`). Se corre en orden y deja a María sin favoritos. El detalle caso por caso está en `postman/backend-favoritos.js`.",
+      "item": [
+        {
+          "name": "Guardar la librería en favoritos",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_maria}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/favoritos/2"
+          }
+        },
+        {
+          "name": "Mis favoritos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_maria}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/favoritos?buscar=libr&pagina=1&limite=20"
+          }
+        },
+        {
+          "name": "Mis favoritos: 4 estrellas o más, por nombre",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_maria}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/favoritos?calificacion_min=4&orden=nombre",
+            "description": "Los favoritos aceptan los mismos `orden` y `calificacion_min` que el catálogo, porque arman la misma consulta."
+          }
+        },
+        {
+          "name": "Ids de mis favoritos (para pintar los corazones)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_maria}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/favoritos/ids"
+          }
+        },
+        {
+          "name": "Sacar la librería de favoritos",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_maria}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/favoritos/2"
+          }
+        }
+      ]
+    },
+    {
+      "name": "17 · Calificaciones",
+      "description": "Solo clientes califican, y solo un pedido ENTREGADO, una vez. Se corre en orden y arma su propio pedido: los pasos 1 a 5 dejan uno en camino con su código y el 7 lo entrega, así que necesita a Lucía sin ningún pedido en curso (si viene de las carpetas 08 y 09 con uno a medias, entregalo antes o reimportá la base). Guarda el pedido en {{pedido_calificar}} y su código en {{codigo_calificar}}. El detalle caso por caso está en `postman/backend-calificaciones.js`.",
+      "item": [
+        {
+          "name": "1 · María agrega un cuaderno de la librería",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_maria}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/carrito/agregar",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id_producto\": 4,\n  \"cantidad\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Los pasos 1 a 5 solo arman un pedido para tener algo que calificar."
+          }
+        },
+        {
+          "name": "2 · Confirmar en efectivo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_maria}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/carrito/confirmar",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"metodo_pago\": \"efectivo\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "En efectivo el pedido sale directo a preparación: no hace falta pagar online. Guarda el pedido de la librería en {{pedido_calificar}}."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Guarda el pedido de la librería (comercio 2): es el que se califica en esta carpeta",
+                  "const datos = pm.response.json().datos;",
+                  "const pedido = datos && datos.pedidos && datos.pedidos.find((p) => String(p.comercioId) === \"2\");",
+                  "if (pm.response.code === 201 && pedido) {",
+                  "    pm.collectionVariables.set(\"pedido_calificar\", pedido.pedidoId);",
+                  "}",
+                  "pm.test(\"el pedido de la librería sale en preparación\", () => pm.expect(pedido.estado).to.eql(\"en_preparacion\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3 · Lucía se pone en servicio",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_lucia}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/repartidor/disponibilidad",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"disponible\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "4 · Lucía toma el pedido",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_lucia}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/pedido/asignar/{{pedido_calificar}}"
+          }
+        },
+        {
+          "name": "5 · María lee el código de entrega",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_maria}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/pedidos/{{pedido_calificar}}",
+            "description": "El código solo lo ve el cliente, y solo mientras el pedido está en camino. Guarda el código en {{codigo_calificar}}."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Guarda el código de entrega: lo necesita el repartidor en el paso 7",
+                  "const pedido = pm.response.json().datos.pedido;",
+                  "if (pedido && pedido.codigo_entrega) {",
+                  "    pm.collectionVariables.set(\"codigo_calificar\", pedido.codigo_entrega);",
+                  "}",
+                  "pm.test(\"el pedido está en camino y trae su código\", () => pm.expect(pedido.codigo_entrega).to.match(/^\\d{8}$/));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6 · Calificar antes de la entrega (409)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_maria}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/pedidos/{{pedido_calificar}}/calificacion",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"puntaje_comercio\": 5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Solo se califica un pedido entregado: \"Solo se puede calificar un pedido entregado\"."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"un pedido en camino no se califica\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "7 · Lucía entrega el pedido",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_lucia}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/pedido/entrega/{{pedido_calificar}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"codigoPedido\": \"{{codigo_calificar}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "8 · Calificar con datos inválidos (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_maria}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/pedidos/{{pedido_calificar}}/calificacion",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"puntaje_comercio\": 6\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Los puntajes son números enteros de 1 a 5 (el texto \"5\" tampoco vale), y el comentario no pasa de 300 caracteres."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"un puntaje de 6 no vale\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "9 · Calificar el pedido",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_maria}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/pedidos/{{pedido_calificar}}/calificacion",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"puntaje_comercio\": 5,\n  \"puntaje_repartidor\": 4,\n  \"comentario\": \"Llegó rapidísimo\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "puntaje_comercio es obligatorio; puntaje_repartidor y comentario son opcionales."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"calificación guardada\", () => {",
+                  "    pm.response.to.have.status(201);",
+                  "    pm.expect(pm.response.json().datos.mensaje).to.eql(\"¡Gracias por calificar!\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "10 · Calificarlo otra vez (409)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_maria}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/pedidos/{{pedido_calificar}}/calificacion",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"puntaje_comercio\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Una calificación por pedido, y no se edita: \"Ya calificaste este pedido\". Es lo mismo que pasa con un doble clic."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"ya estaba calificado\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "11 · El detalle del pedido trae la calificación",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_maria}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/pedidos/{{pedido_calificar}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const pedido = pm.response.json().datos.pedido;",
+                  "pm.test(\"trae lo que mandó María y ya no ofrece calificar\", () => {",
+                  "    pm.expect(pedido.calificacion.puntaje_comercio).to.eql(5);",
+                  "    pm.expect(pedido.se_puede_calificar).to.eql(false);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "12 · Las opiniones de un comercio (público)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/comercios/2/calificaciones?pagina=1&limite=5",
+            "description": "No hace falta token. Trae solo las calificaciones que tienen comentario, las más nuevas primero, firmadas \"María G.\" (nunca el correo). El resumen cuenta todas."
+          }
+        },
+        {
+          "name": "13 · El comercio ve su calificación",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_libreria}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/comercio/perfil"
+          }
+        },
+        {
+          "name": "14 · La repartidora ve la suya",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_lucia}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/repartidor/perfil",
+            "description": "Cuenta solo el puntaje que le pusieron a ella (puntaje_repartidor)."
+          }
         }
       ]
     }

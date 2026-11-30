@@ -22,6 +22,8 @@ backend/
 │   ├── backend-geolocalizacion.js  <- guía de pruebas: ubicación y rutas (CU21, CU22)
 │   ├── backend-seguimiento.js      <- guía de pruebas: tiempo real (CU08, CU26)
 │   ├── backend-imagenes.js         <- guía de pruebas: logo del comercio y fotos de productos
+│   ├── backend-favoritos.js        <- guía de pruebas: comercios favoritos
+│   ├── backend-calificaciones.js   <- guía de pruebas: calificaciones de los pedidos
 │   ├── archivos/                   <- logo-prueba.png, la imagen que suben los pedidos de Postman
 │   ├── lista-semanas-8-10.js       <- las semanas 8, 9 y 10 en una sola lista, para ir tildando
 │   └── lista-semanas-11-14.js      <- perfiles, notificaciones, historial, administración y seguridad
@@ -36,6 +38,8 @@ backend/
 │   │   ├── comercio.controller.js      <- catálogo público, perfil y ventas del comercio
 │   │   ├── producto.controller.js
 │   │   ├── carrito.controller.js
+│   │   ├── favorito.controller.js      <- favoritos del cliente: guardar, sacar y listar
+│   │   ├── calificacion.controller.js  <- calificar un pedido entregado y las opiniones de un comercio
 │   │   ├── pago.controller.js
 │   │   ├── pedido.controller.js        <- lado repartidor del pedido
 │   │   ├── pedidoCliente.controller.js <- lado cliente: historial, repetir y cancelar (semana 12)
@@ -64,6 +68,8 @@ backend/
 │   │   ├── comercio.routes.js
 │   │   ├── producto.routes.js
 │   │   ├── carrito.routes.js
+│   │   ├── favorito.routes.js
+│   │   ├── calificacion.routes.js
 │   │   ├── pago.routes.js
 │   │   ├── pedido.routes.js
 │   │   ├── pedidoCliente.routes.js
@@ -75,6 +81,8 @@ backend/
 │   │   └── reclamo.routes.js
 │   ├── services/
 │   │   ├── auditoria.service.js
+│   │   ├── catalogo.service.js     <- la consulta de comercios, compartida por el catálogo y los favoritos
+│   │   ├── calificacion.service.js <- reglas de las calificaciones, cómo se firma una opinión y los promedios
 │   │   ├── imagen.service.js       <- logo y fotos: tipo real, nombre al azar, dónde se guardan y se borran
 │   │   ├── pedido.service.js       <- máquina de estados, stock, cancelación, asignación, entrega, comisión, costo de envío y cobro en efectivo
 │   │   ├── pago.service.js         <- adaptador de MercadoPago
@@ -358,13 +366,14 @@ node scripts/prueba-flujos.js
 
 Recorre todos los flujos de punta a punta —registro, perfiles, carrito, pago, preparación,
 reparto, entrega, historial, repetición, notificaciones, administración, reclamos,
-auditoría, sesiones, socket, imágenes y límites— y verifica los códigos y los datos clave de cada
-respuesta (231 verificaciones). Termina con código distinto de 0 si algo falla, así que
+auditoría, sesiones, socket, imágenes, medios de pago, favoritos, calificaciones, el catálogo por
+calificación y límites— y verifica los códigos y los datos clave de cada
+respuesta (404 verificaciones). Termina con código distinto de 0 si algo falla, así que
 sirve como prueba de regresión antes de entregar o de mergear. Otra URL:
 `BASE_URL=http://localhost:4100/api node scripts/prueba-flujos.js`.
 
 > Funciona con `EMAIL_MODO=mock` (lee el código de la respuesta del registro) y con `off`
-> (saltea los pasos del código: quedan 224 verificaciones). Con `smtp` o `consola` no tiene forma de
+> (saltea los pasos del código: quedan 386 verificaciones). Con `smtp` o `consola` no tiene forma de
 > leer el código, así que corta en el primer registro y pide cambiar de modo.
 
 > El último bloque agota a propósito el límite de logins fallidos, así que por
@@ -649,8 +658,9 @@ errores de tipeo y los números inventados.
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| `GET` | `/api/comercios` | Lista comercios activos. Filtros: `categoria`, `buscar`, `pagina`, `limite` |
-| `GET` | `/api/comercios/:id` | Detalle de un comercio |
+| `GET` | `/api/comercios` | Lista comercios activos. Filtros: `categoria`, `buscar`, `orden`, `calificacion_min`, `pagina`, `limite`. Cada uno trae `calificacion_promedio` y `calificacion_cantidad` |
+| `GET` | `/api/comercios/:id` | Detalle de un comercio, con `calificacion: { promedio, cantidad }` |
+| `GET` | `/api/comercios/:id/calificaciones` | Las opiniones de un comercio (las que traen comentario) y su resumen. Ver [Calificaciones](#calificaciones-rol-cliente) |
 | `GET` | `/api/comercios/:id/productos` | Productos de un comercio. Filtros: `categoria`, `buscar` |
 | `GET` | `/api/productos` | Búsqueda global. Filtros: `buscar`, `categoria`, `comercioId`, `precioMin`, `precioMax` |
 | `GET` | `/api/productos/:id` | Detalle de un producto |
@@ -658,6 +668,29 @@ errores de tipeo y los números inventados.
 Los comercios traen `logo` y los productos `imagen`: el nombre del archivo, que se sirve en
 `/imagenes/<nombre>`, o `null` si no tienen. Ver
 [Imágenes](#imágenes--logo-del-comercio-y-fotos-de-los-productos).
+
+**Orden y calificación mínima.** `GET /api/comercios` y `GET /api/favoritos` aceptan dos parámetros
+más, porque arman la misma consulta (`services/catalogo.service.js`):
+
+- **`orden`**: `recomendados` (el de por defecto) o `nombre`. Cualquier otro valor da `400`
+  "orden tiene que ser uno de: recomendados, nombre". El `ORDER BY` sale de un mapa fijo del código
+  (`ORDENES_CATALOGO`): del request solo llega la clave, y solo vale si es una de esas dos.
+- **`calificacion_min`**: un entero de 1 a 5, escrito de una sola forma (`04` no vale). Deja solo los
+  comercios con ese promedio o más, y los que todavía no tienen calificaciones no pasan ningún valor.
+  Un valor que no sirve da `400` "calificacion_min tiene que ser un número entero de 1 a 5".
+- **"Recomendados" ordena por un promedio ajustado, no por el común:**
+  `(suma + 3 × 2) / (cantidad + 2)`, o sea, como si cada comercio arrancara con dos calificaciones de
+  3 estrellas (`PRIOR_PUNTAJE` y `PRIOR_PESO`). Con el promedio común, un comercio con una sola
+  calificación de 5 le ganaría a uno con 4,8 sobre cincuenta: una calificación sola no dice casi nada.
+  Con el ajustado queda en 3,67 contra 4,73, y la duda se paga hasta que hay datos. Un comercio sin
+  calificaciones vale 3, así que mientras nadie califique todos empatan y desempata el nombre: el
+  orden de siempre. En pantalla se muestra el promedio común, nunca el ajustado.
+- **El filtro compara el promedio de verdad, sin redondear** (`suma >= minimo × cantidad`, sin dividir):
+  un comercio con 3,96 se ve como 4,0 pero no pasa "4 o más".
+- **El total cuenta lo mismo que la lista**: la lista y su `COUNT(*)` comparten un solo `FROM … WHERE`,
+  así que `paginacion.total` es el de los comercios que pasan el filtro, no el de todos. Es el punto de
+  tener la consulta en un solo lugar: un filtro nuevo no puede sumarse a la lista y quedarse afuera
+  del total.
 
 ### Gestión del catálogo — CU13 a CU16 (solo rol `comercio`)
 
@@ -789,6 +822,42 @@ Los casos de prueba de cada endpoint están en `postman/backend-imagenes.js`.
 - **`PATCH` es de la integración con el front.** Agregar suma, así que sin él bajar una
   cantidad obligaba a sacar el producto entero. Cantidad 0 no vale a propósito: sacar un
   producto es `DELETE`, siempre una acción explícita.
+
+### Favoritos (rol `cliente`)
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/api/favoritos` | Los comercios guardados, con la misma forma y los mismos filtros que `GET /api/comercios`: `categoria`, `buscar`, `orden`, `calificacion_min`, `pagina`, `limite` |
+| `GET` | `/api/favoritos/ids` | Solo los ids de los comercios activos guardados: `{ ids }`. Sirve para pintar los corazones sin traer los comercios |
+| `PUT` | `/api/favoritos/:comercioId` | Guarda un comercio. `201` si es nuevo y `200` si ya estaba |
+| `DELETE` | `/api/favoritos/:comercioId` | Lo saca. `200` haya estado o no |
+
+Cadena de middlewares: `verificarToken` → `verificarRol('cliente')` → `resolverCliente`. Sin token da
+`401`, y con el token de un comercio o de un repartidor, `403`. El cliente sale siempre de
+`req.clienteId`, nunca de la URL ni del body: nadie puede leer ni tocar los favoritos de otro.
+
+- **La clave primaria es compuesta** (`cliente_id`, `comercio_id`). Guardar el mismo comercio dos
+  veces no puede duplicar la fila, y por eso `PUT` es idempotente sin consultar antes: primero
+  comprueba que el comercio exista y esté activo (si no, `404 "Comercio no encontrado"`, igual que
+  `GET /api/comercios/:id`) y después hace un `INSERT IGNORE`. `affectedRows` dice si fue nuevo
+  (`201`) o ya estaba (`200`).
+- **`DELETE` también es idempotente.** A quien lo saca no le importa si ya no estaba: lo que
+  importa es que después no está. Un id que no es un número da `400` en los dos.
+- **Un comercio dado de baja sale de los favoritos sin que se borre la fila**, y vuelve a aparecer
+  si lo reactivan: el listado y `ids` solo traen comercios con `activo = TRUE`. Las dos claves
+  foráneas son `ON DELETE CASCADE`, así que si se elimina la cuenta del cliente o el comercio, los
+  favoritos se van con ellos.
+- **El listado sale de `services/catalogo.service.js`**, el mismo que arma `GET /api/comercios`: los
+  dos aceptan los mismos filtros (`leerFiltrosCatalogo`) y la lista y su `COUNT(*)` comparten un
+  solo `FROM … WHERE`, así que `paginacion.total` cuenta siempre lo mismo que la lista. Con los
+  favoritos suma un `INNER JOIN favoritos` por `cliente_id`. Se ordenan y se filtran por calificación
+  igual que el catálogo (ver [Catálogo](#catálogo--cu03-cu04-públicos)).
+- **No hay límite de favoritos**, y el corazón es solo para clientes: sin sesión, o con otro rol, el
+  front no lo muestra.
+- Para una base que ya tiene datos: `scripts/migraciones/20261129_favoritos.sql`, que crea la tabla
+  sin borrar nada.
+
+Los casos de prueba de cada endpoint están en `postman/backend-favoritos.js`.
 
 ### Pagos — CU07 (rol `cliente`)
 
@@ -1162,10 +1231,10 @@ y desde cualquier estado no terminal -> cancelado
 | `PATCH` | `/api/perfil` | Cualquier sesión | `nombre`, `telefono` y, si es cliente, `direccion_entrega` |
 | `PATCH` | `/api/perfil/contrasena` | Cualquier sesión | `{ contrasena_actual, contrasena_nueva }` |
 | `DELETE` | `/api/perfil` | Cualquier sesión | Eliminación definitiva de la cuenta, perfiles y pedidos propios. Body: `{ contrasena }` |
-| `GET` / `PATCH` | `/api/comercio/perfil` | Comercio | `nombre`, `categoria`, `direccion`, `horario_atencion`. El `GET` trae también `logo` |
+| `GET` / `PATCH` | `/api/comercio/perfil` | Comercio | `nombre`, `categoria`, `direccion`, `horario_atencion`. El `GET` trae también `logo` y `calificacion: { promedio, cantidad }` |
 | `PUT` | `/api/comercio/logo` | Comercio | Cambia el logo. `multipart/form-data`, campo `imagen` |
 | `DELETE` | `/api/comercio/logo` | Comercio | Quita el logo |
-| `GET` / `PATCH` | `/api/repartidor/perfil` | Repartidor | `tipo_vehiculo`, `patente`, `numero_licencia` |
+| `GET` / `PATCH` | `/api/repartidor/perfil` | Repartidor | `tipo_vehiculo`, `patente`, `numero_licencia`. El `GET` trae también `calificacion: { promedio, cantidad }`, sobre lo que los clientes le pusieron a él |
 
 - El usuario sale siempre del token: no hay forma de pedir ni de tocar el perfil de otro.
 - **El email no se cambia desde el perfil**: es con lo que se inicia sesión, y cambiarlo sin
@@ -1190,8 +1259,8 @@ y desde cualquier estado no terminal -> cancelado
 
 | Método | Ruta | Quién | Descripción |
 |---|---|---|---|
-| `GET` | `/api/pedidos` | Cliente | Historial propio. Filtros: `estado`, `desde`, `hasta` (AAAA-MM-DD), `pagina`, `limite` |
-| `GET` | `/api/pedidos/:id` | Cliente | Detalle: ítems, comercio, pago, repartidor y, si va en camino, el código de entrega |
+| `GET` | `/api/pedidos` | Cliente | Historial propio. Filtros: `estado`, `desde`, `hasta` (AAAA-MM-DD), `pagina`, `limite`. Cada pedido trae `calificado` |
+| `GET` | `/api/pedidos/:id` | Cliente | Detalle: ítems, comercio, pago, repartidor y, si va en camino, el código de entrega. Trae `calificacion` (`null` si no lo calificó) y `se_puede_calificar` |
 | `POST` | `/api/pedidos/:id/repetir` | Cliente | Vuelve a cargar en el carrito los productos de un pedido anterior |
 | `PATCH` | `/api/pedidos/:id/cancelar` | Cliente | Cancela un pedido que todavía no pagó |
 | `GET` | `/api/comercio/ventas` | Comercio | Pedidos pagados del comercio + `resumen` (cantidad, entregados, cancelados, en curso, total vendido, ticket promedio). Mismos filtros |
@@ -1211,6 +1280,62 @@ y desde cualquier estado no terminal -> cancelado
   (`2026-02-31`) da `400`, no un resultado corrido a marzo.
 - Van en singular (`/comercio/...`), igual que `/repartidor/...`: en plural chocarían con
   `/comercios/:id`, que es público y se tragaría `/comercios/ventas` con "ventas" como id.
+
+### Calificaciones (rol `cliente`)
+
+| Método | Ruta | Quién | Descripción |
+|---|---|---|---|
+| `POST` | `/api/pedidos/:id/calificacion` | Cliente | Califica un pedido **entregado**. Body: `{ puntaje_comercio, puntaje_repartidor?, comentario? }` |
+| `GET` | `/api/comercios/:id/calificaciones` | Público | Las opiniones de un comercio: `{ resumen, calificaciones, paginacion }`. Filtros: `pagina`, `limite` |
+
+- **Las reglas.** Una calificación por pedido entregado, y no se edita ni se borra. Se puede dejar
+  en cualquier momento después de la entrega, y el aviso de "pedido entregado" invita a hacerlo.
+  - `puntaje_comercio` es obligatorio: un número entero de 1 a 5. `puntaje_repartidor` es opcional
+    (puede faltar o venir en `null`) con la misma regla. Es `typeof number`, igual que las
+    coordenadas: el texto `"5"` da `400` en vez de convertirse en silencio.
+  - `comentario` es opcional, de hasta 300 caracteres. Se recorta, y uno en blanco se guarda como
+    `NULL` (no como `""`: la lista de opiniones trae solo las que tienen comentario).
+- **Responde** `201` con `{ mensaje: "¡Gracias por calificar!", calificacion }`. Si ya estaba
+  calificado, `409` "Ya calificaste este pedido". Si no se pudo guardar, la causa sale de una
+  lectura: `404` "Pedido no encontrado", `403` "Ese pedido no es tuyo" o `409` "Solo se puede calificar
+  un pedido entregado". Sin token, `401`, y con el token de un comercio o de un repartidor, `403`.
+- **Se guarda con una sola sentencia, `INSERT … SELECT`**: la fila nace de leer el pedido, y su
+  `WHERE` exige a la vez que sea de este cliente y que esté `entregado`. No hay un "consultar y
+  después escribir" en el que algo se pueda colar entre las dos cosas, y el comercio y el repartidor
+  salen del pedido, no del body.
+- **`UNIQUE (pedido_id)` frena el doble clic.** De dos envíos a la vez, uno inserta y el otro recibe
+  `ER_DUP_ENTRY`, que se contesta `409`: nunca dos filas ni un `500`. Se probó con 24 vueltas de
+  cuatro envíos simultáneos (siempre un `201` y tres `409`, sin deadlocks).
+- **`comercio_id` y `repartidor_id` se copian del pedido** al calificar, como una foto fija. Así el
+  promedio de un comercio o de un repartidor es un `GROUP BY` sobre una sola tabla, sin pasar por
+  `pedidos`, y no cambia aunque el pedido se toque después. Si se elimina al repartidor,
+  `repartidor_id` queda en `NULL` y la calificación del comercio se conserva.
+- **El autor nunca muestra el correo.** `GET /api/comercios/:id/calificaciones` trae, de cada
+  calificación con comentario, `{ puntaje, comentario, autor, created_at }`, de las más nuevas a las más
+  viejas. El `autor` es el nombre y la inicial del apellido ("María Gómez" → "María G.", y un nombre de
+  una sola palabra queda igual). Como `usuarios.nombre` es texto libre, uno que contenga una `@` no se
+  publica: sale "Cliente". `resumen` cuenta **todas** las calificaciones del comercio, tengan o no
+  comentario, y `paginacion.total` cuenta las que tienen. Un comercio que no existe o está dado de
+  baja da `404`.
+- **Lo que suman las respuestas que ya existían:**
+  - `GET /api/comercios/:id` y `GET /api/comercio/perfil`: `calificacion: { promedio, cantidad }`.
+  - `GET /api/comercios` y `GET /api/favoritos`: `calificacion_promedio` y `calificacion_cantidad`
+    en cada comercio. Los arma `consultarComercios` con un `LEFT JOIN` a las calificaciones sumadas
+    por comercio, así que un comercio sin ninguna sigue en el catálogo.
+  - `GET /api/pedidos/:id`: `calificacion` (`null` o lo que se mandó) y `se_puede_calificar`
+    (entregado y sin calificación). `GET /api/pedidos`: `calificado` en cada pedido.
+  - `GET /api/repartidor/perfil`: `calificacion: { promedio, cantidad }`, calculado sobre
+    `puntaje_repartidor`: calificar solo al comercio no le suma ni le resta nada al repartidor.
+- **El promedio va con un decimal, o en `null` si todavía no hay calificaciones**: "todavía no tiene"
+  no es "tiene cero estrellas". Se redondea en SQL (`ROUND(AVG(...), 1)`), en los dos lugares, para que
+  el del detalle y el del catálogo coincidan al decimal. `mysql2` devuelve `AVG` y `SUM` como texto:
+  se pasan por `Number()` antes de responder.
+- **Queda afuera:** editarlas o borrarlas, que el comercio responda, moderar los comentarios (por ahora
+  solo se borran desde phpMyAdmin) y calificar productos.
+- Para una base que ya tiene datos: `scripts/migraciones/20261129_calificaciones.sql`, que crea la
+  tabla sin borrar nada. La semilla no trae calificaciones.
+
+Los casos de prueba de cada endpoint están en `postman/backend-calificaciones.js`.
 
 ### Administración — semana 13 (CU23, CU24)
 

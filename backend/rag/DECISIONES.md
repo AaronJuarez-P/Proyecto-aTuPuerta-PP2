@@ -1247,6 +1247,67 @@ cambios del 11/11 (verificación del correo), del 12/11 (CUIT, DNI y licencia) y
   app solo ofrecía MercadoPago. Ahora responde bien: la falla de la demo sigue siendo la otra,
   "¿por qué me sacó de la cuenta si no toqué nada?" (0.547).
 
+## Corpus: favoritos, calificaciones y orden del catálogo (29/11)
+
+La app sumó tres cosas, y por la regla del grupo el corpus se actualizó en el mismo cambio: el
+cliente guarda comercios con un corazón, califica los pedidos entregados (y las estrellas se ven
+en todas partes), y el catálogo se ordena y se filtra por calificación.
+
+- **Cuatro preguntas nuevas, al final de su archivo:**
+  - "¿Cómo guardo un comercio en favoritos?" (`ayuda-clientes.md`, renglón 92, 760 caracteres).
+  - "¿Cómo califico un pedido?" (`ayuda-clientes.md`, renglón 98, 943 caracteres).
+  - "¿Dónde veo las opiniones de mis clientes?" (`ayuda-comercios.md`, renglón 55, 774 caracteres).
+  - "¿Dónde veo mi calificación?" (`ayuda-repartidores.md`, renglón 49, 513 caracteres).
+- **Una pregunta existente, reescrita adentro de su párrafo, sin correr renglones:** "¿Qué
+  comercios y rubros hay?" (`ayuda-clientes.md`) suma el orden ("Recomendados" o "Nombre
+  (A-Z)"), el botón "4 o más", "Sacar los filtros" y las estrellas de cada comercio. **Sigue en
+  el renglón 74** y pasa de 588 a 1005 caracteres. "¿Cómo pago mi pedido?" sigue en el 25.
+- **La respuesta de favoritos ya dice dónde está el chip:** con el orden y el filtro por
+  calificación, el chip "Favoritos" pasó de la fila de los rubros a una fila de filtros debajo de
+  ellos, y la respuesta dice "en la fila de filtros que está debajo de los rubros".
+- **Todo sale del código:**
+  - "Calificalo" es de `Pedidos.jsx`; "¿Cómo te fue?", "Al comercio", "Enviar calificación" y
+    "Tu calificación", de `Pedido.jsx`; los 300 caracteres, de `LARGO_MAXIMO_COMENTARIO`
+    (`api/calificaciones.js`) y de `COMENTARIO_MAXIMO` (`calificacion.service.js`). "Nuevo" es de
+    `Estrellas.jsx`.
+  - "Lo que dicen los clientes", "Ver más opiniones" y las opiniones firmadas "María G." son de
+    `Comercio.jsx` y de `formatearAutor` (`calificacion.service.js`). "Ver opiniones" y "Tu
+    calificación" son de `ComercioAdmin.jsx`, y el "Tu calificación" del repartidor, de
+    `RepartidorAdmin.jsx`.
+  - "Ordenar por", "Recomendados", "Nombre (A-Z)", "4 o más", "Sacar los filtros" y "Favoritos"
+    son de `Comercios.jsx`.
+- **Lo que el corpus no afirma:** que un administrador pueda moderar los comentarios (por ahora
+  solo se borran desde phpMyAdmin) ni que el comercio pueda responder una opinión. Dice, al
+  revés, que las calificaciones no se editan ni se borran y que desde la app no se responden.
+- **Son 45 preguntas** (antes 41).
+
+**Se volvió a indexar** el mismo 29/11, cuando Santiago prendió Docker (`rag-db`, puerto 5433) y
+Ollama (puerto 11434): `node --env-file=.env indexar.mjs`, 30 segundos, **45 fragmentos**
+(`ayuda-clientes.md` 16, `ayuda-comercios.md` 10, `ayuda-repartidores.md` 9 y
+`politicas-y-cuenta.md` 10).
+
+**Qué se vio:**
+- **Cada pregunta nueva trae primero la suya** (`preguntar.mjs --sin-modelo`): "¿cómo guardo un
+  comercio en favoritos?" (0.770), "¿cómo califico un pedido?" (0.678), "¿dónde veo las
+  opiniones de mis clientes?" (0.750) y "¿dónde veo mi calificación?" (0.725). Todas pasan el
+  umbral de 0.57 con margen.
+- **Entre las dos de calificación del lado del comercio y del repartidor hay poca distancia:**
+  "¿dónde veo las opiniones de mis clientes?" trae segunda la del repartidor (0.661), y al revés
+  (0.694). Es lo esperable, porque las dos hablan de "mi calificación" desde un rol distinto, y
+  el prompt ya le pide al modelo que aclare cuando el fragmento es de otro rol.
+- **El modelo contesta bien** (con Gemini, una llamada por pregunta): favoritos explica el
+  corazón de la tarjeta y el del nombre; "¿cómo califico un pedido?" cita "Calificalo", "¿Cómo
+  te fue?", las estrellas de 1 a 5, el comentario y "Enviar calificación".
+- **La pregunta reescrita ya tiene el texto nuevo:** "¿cómo ordeno los comercios por
+  calificación?" trae "¿Cómo califico un pedido?" (0.585) y "¿Qué comercios y rubros hay?" (0.583)
+  casi empatadas, y las dos le llegan al modelo, que contesta "Ordenar por" → "Recomendados". Si
+  alguna vez se quiere que la de los comercios salga primera, habría que repetir en ella la
+  palabra "calificación"; no se hizo porque la respuesta ya sale bien.
+- **`evaluar.mjs`**, con 45 fragmentos, da **exactamente lo mismo que la medición de 41**: la
+  correcta sale primera en 10 de 15, está entre las 3 en 14 de 15, le llega al modelo en 13 de 15
+  y el umbral rechaza 4 de 5 de las que no están. Las cuatro preguntas nuevas no le sacaron
+  puestos a ninguna de las 15. No se tocó el umbral.
+
 ## Qué probé y descarté
 
 ### Probado y descartado, con evidencia

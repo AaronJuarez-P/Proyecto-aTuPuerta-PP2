@@ -924,6 +924,292 @@ const main = async () => {
     await esperar("el carrito ya no existe despues de confirmar", "POST", "/carrito/envio", { token: maria, body: {} }, 404);
 
     // -----------------------------------------------------------------------
+    seccion("Favoritos");
+    // -----------------------------------------------------------------------
+    // Va al final, antes del limite de intentos, para no correr los ids de lo de arriba. No
+    // crea pedidos ni cuentas. Cada cliente tiene los suyos.
+    //
+    // La ferreteria hace de "comercio dado de baja": a esta altura no tiene pedidos en
+    // preparacion, asi que un administrador la puede suspender. (El vivero de la seccion de
+    // Imagenes ya no existe: se elimino junto con la cuenta de Sofia.)
+    const mariaDeNuevo = await login("/inicioSesion", { email: "maria.gomez@test.com", contrasena: CONTRASENA });
+    const juanDeNuevo = await login("/inicioSesion", { email: "juan.perez@test.com", contrasena: CONTRASENA });
+
+    await esperar("María todavía no guardó ninguno", "GET", "/favoritos/ids", { token: mariaDeNuevo }, 200,
+        (datos) => Array.isArray(datos.ids) && datos.ids.length === 0);
+
+    await esperar("guardar la librería", "PUT", "/favoritos/2", { token: mariaDeNuevo }, 201,
+        (datos) => datos.comercio_id === 2 && datos.mensaje === "Guardaste Librería del Sur en tus favoritos");
+    await esperar("guardarla otra vez no duplica nada", "PUT", "/favoritos/2", { token: mariaDeNuevo }, 200,
+        (datos) => datos.comercio_id === 2);
+    await esperar("sus ids", "GET", "/favoritos/ids", { token: mariaDeNuevo }, 200,
+        (datos) => datos.ids.join(",") === "2");
+    await esperar("un comercio que no existe", "PUT", "/favoritos/999999", { token: mariaDeNuevo }, 404,
+        (datos) => datos.mensaje === "Comercio no encontrado");
+    await esperar("un id que no es un número", "PUT", "/favoritos/abc", { token: mariaDeNuevo }, 400);
+    await esperar("ni para sacarlo", "DELETE", "/favoritos/abc", { token: mariaDeNuevo }, 400);
+
+    await esperar("el listado trae el comercio, con los mismos campos que el catálogo", "GET", "/favoritos", { token: mariaDeNuevo }, 200,
+        (datos) => datos.comercios.length === 1 && datos.comercios[0].id === 2 && datos.paginacion.total === 1 &&
+                   datos.comercios[0].nombre === "Librería del Sur" && datos.comercios[0].categoria === "Librería" &&
+                   "direccion" in datos.comercios[0] && "horario_atencion" in datos.comercios[0] && "logo" in datos.comercios[0]);
+    await esperar("buscar entre los favoritos", "GET", "/favoritos?buscar=zzz", { token: mariaDeNuevo }, 200,
+        (datos) => datos.comercios.length === 0 && datos.paginacion.total === 0);
+    await esperar("la búsqueda con texto que sí está", "GET", "/favoritos?buscar=libr", { token: mariaDeNuevo }, 200,
+        (datos) => datos.paginacion.total === 1);
+    await esperar("filtro con forma inválida, igual que el catálogo", "GET", "/favoritos?buscar[]=x", { token: mariaDeNuevo }, 400);
+
+    await esperar("sin token no hay favoritos", "GET", "/favoritos", {}, 401);
+    await esperar("un comercio no tiene favoritos", "GET", "/favoritos", { token: libreria }, 403);
+    await esperar("ni los guarda", "PUT", "/favoritos/1", { token: libreria }, 403);
+    await esperar("Juan no ve los de María", "GET", "/favoritos/ids", { token: juanDeNuevo }, 200,
+        (datos) => datos.ids.length === 0);
+
+    // Dos favoritos: el listado va por nombre y la paginacion cuenta los favoritos, no la pagina
+    await esperar("María guarda también la ferretería", "PUT", "/favoritos/1", { token: mariaDeNuevo }, 201);
+    await esperar("el listado va por nombre", "GET", "/favoritos", { token: mariaDeNuevo }, 200,
+        (datos) => datos.comercios.map((c) => c.id).join(",") === "1,2" && datos.paginacion.total === 2);
+    await esperar("la segunda página tiene la librería, y el total sigue en 2", "GET", "/favoritos?limite=1&pagina=2", { token: mariaDeNuevo }, 200,
+        (datos) => datos.comercios.length === 1 && datos.comercios[0].id === 2 && datos.paginacion.total === 2 &&
+                   datos.paginacion.pagina === 2 && datos.paginacion.limite === 1);
+    await esperar("filtrar por rubro", "GET", `/favoritos?categoria=${encodeURIComponent("Librería")}`, { token: mariaDeNuevo }, 200,
+        (datos) => datos.comercios.map((c) => c.id).join(",") === "2" && datos.paginacion.total === 1);
+
+    // Un comercio suspendido sale de los favoritos sin que se borre la fila, y vuelve si lo reactivan
+    await esperar("un administrador suspende la ferretería", "PATCH", "/admin/comercios/1/estado",
+        { token: admin, body: { activo: false } }, 200);
+    await esperar("sale del listado", "GET", "/favoritos", { token: mariaDeNuevo }, 200,
+        (datos) => datos.comercios.map((c) => c.id).join(",") === "2" && datos.paginacion.total === 1);
+    await esperar("y de los ids, que pintan los corazones", "GET", "/favoritos/ids", { token: mariaDeNuevo }, 200,
+        (datos) => datos.ids.join(",") === "2");
+    await esperar("suspendido no se puede guardar", "PUT", "/favoritos/1", { token: juanDeNuevo }, 404,
+        (datos) => datos.mensaje === "Comercio no encontrado");
+    await esperar("el administrador la reactiva", "PATCH", "/admin/comercios/1/estado",
+        { token: admin, body: { activo: true } }, 200);
+    await esperar("y el favorito vuelve", "GET", "/favoritos", { token: mariaDeNuevo }, 200,
+        (datos) => datos.comercios.map((c) => c.id).join(",") === "1,2" && datos.paginacion.total === 2);
+
+    // Sacar es idempotente
+    await esperar("sacar la librería", "DELETE", "/favoritos/2", { token: mariaDeNuevo }, 200);
+    await esperar("sacarla otra vez también contesta bien", "DELETE", "/favoritos/2", { token: mariaDeNuevo }, 200);
+    await esperar("queda solo la ferretería", "GET", "/favoritos/ids", { token: mariaDeNuevo }, 200,
+        (datos) => datos.ids.join(",") === "1");
+    await esperar("María saca la ferretería: no deja nada guardado para el resto de la prueba", "DELETE", "/favoritos/1",
+        { token: mariaDeNuevo }, 200);
+    await esperar("y se queda sin favoritos", "GET", "/favoritos", { token: mariaDeNuevo }, 200,
+        (datos) => datos.comercios.length === 0 && datos.paginacion.total === 0);
+
+    // -----------------------------------------------------------------------
+    seccion("Calificaciones");
+    // -----------------------------------------------------------------------
+    // Va despues de Favoritos y antes del limite de intentos, por lo mismo: no correr los ids
+    // de lo de arriba. Arma dos pedidos de la libreria en efectivo (no hace falta pagar online)
+    // y los deja entregados: E1 y E2. Lucia quedo disponible al entregar el ultimo de "Medios de
+    // pago", y cada pedido se entrega antes de armar el siguiente, asi que no se pisan.
+    //
+    // La libreria termina con dos calificaciones, 5 y 3, de promedio 4: la seccion que sigue
+    // (el catalogo por calificacion) cuenta con eso.
+    const armarPedidoEnCamino = async (nombre) => {
+        await esperar(`María agrega un cuaderno (${nombre})`, "POST", "/carrito/agregar",
+            { token: mariaDeNuevo, body: { id_producto: 4, cantidad: 1 } }, 201);
+        const confirmado = await esperar(`y confirma en efectivo (${nombre})`, "POST", "/carrito/confirmar",
+            { token: mariaDeNuevo, body: { metodo_pago: "efectivo" } }, 201,
+            (datos) => datos.pedidos.length === 1 && datos.pedidos[0].estado === "en_preparacion");
+        const id = confirmado.json?.datos?.pedidos?.[0]?.pedidoId;
+        await esperar(`Lucía toma el pedido (${nombre})`, "PATCH", `/pedido/asignar/${id}`, { token: luciaDeNuevo }, 200);
+        const detalle = await esperar(`María lee el código de entrega (${nombre})`, "GET", `/pedidos/${id}`, { token: mariaDeNuevo }, 200,
+            (datos) => /^\d{8}$/.test(datos.pedido.codigo_entrega));
+        return { id, codigo: detalle.json?.datos?.pedido?.codigo_entrega };
+    };
+    const entregarPedido = (nombre, pedido) => esperar(`Lucía entrega el pedido (${nombre})`, "PATCH", `/pedido/entrega/${pedido.id}`,
+        { token: luciaDeNuevo, body: { codigoPedido: pedido.codigo } }, 200);
+
+    const e1 = await armarPedidoEnCamino("E1");
+    const calificarE1 = (cuerpo, token = mariaDeNuevo) => llamar("POST", `/pedidos/${e1.id}/calificacion`, { token, body: cuerpo });
+
+    await esperar("un pedido que todavía no se entregó no se califica", "POST", `/pedidos/${e1.id}/calificacion`,
+        { token: mariaDeNuevo, body: { puntaje_comercio: 5 } }, 409,
+        (datos) => datos.mensaje === "Solo se puede calificar un pedido entregado");
+    await esperar("ni se ofrece en su detalle", "GET", `/pedidos/${e1.id}`, { token: mariaDeNuevo }, 200,
+        (datos) => datos.pedido.se_puede_calificar === false && datos.pedido.calificacion === null);
+
+    await entregarPedido("E1", e1);
+    await esperar("el aviso de la entrega invita a calificar", "GET", "/notificaciones", { token: mariaDeNuevo }, 200,
+        (datos) => datos.notificaciones.some((n) => n.tipo === "pedido_entregado" && n.mensaje.includes(`#${e1.id}`) &&
+                                                    n.mensaje.includes("Contanos cómo te fue") && n.mensaje.includes("calificalo")));
+    await esperar("entregado, ahora se ofrece calificarlo", "GET", `/pedidos/${e1.id}`, { token: mariaDeNuevo }, 200,
+        (datos) => datos.pedido.se_puede_calificar === true && datos.pedido.calificacion === null);
+
+    // --- Datos inválidos: 400, y no se guarda nada ---
+    for (const [descripcion, cuerpo] of [
+        ["sin puntaje", {}],
+        ["puntaje 0", { puntaje_comercio: 0 }],
+        ["puntaje 6", { puntaje_comercio: 6 }],
+        ["puntaje con decimales", { puntaje_comercio: 4.5 }],
+        ["puntaje como texto", { puntaje_comercio: "5" }],
+        ["puntaje null", { puntaje_comercio: null }],
+        ["puntaje del repartidor 7", { puntaje_comercio: 5, puntaje_repartidor: 7 }],
+        ["puntaje del repartidor como texto", { puntaje_comercio: 5, puntaje_repartidor: "4" }],
+        ["comentario de 301 caracteres", { puntaje_comercio: 5, comentario: "x".repeat(301) }],
+        ["comentario que no es un texto", { puntaje_comercio: 5, comentario: 123 }]
+    ]) {
+        const respuesta = await calificarE1(cuerpo);
+        verificar(`POST /pedidos/${e1.id}/calificacion -> 400 ${descripcion}`, respuesta.status === 400,
+            `obtuvo ${respuesta.status}: ${JSON.stringify(respuesta.json)?.slice(0, 300)}`);
+    }
+    await esperar("después de todos esos 400 el pedido sigue sin calificación", "GET", `/pedidos/${e1.id}`, { token: mariaDeNuevo }, 200,
+        (datos) => datos.pedido.calificacion === null && datos.pedido.se_puede_calificar === true);
+
+    // --- Quién puede ---
+    await esperar("un pedido que no existe", "POST", "/pedidos/999999/calificacion",
+        { token: mariaDeNuevo, body: { puntaje_comercio: 5 } }, 404, (datos) => datos.mensaje === "Pedido no encontrado");
+    await esperar("un id que no es un número", "POST", "/pedidos/abc/calificacion",
+        { token: mariaDeNuevo, body: { puntaje_comercio: 5 } }, 400);
+    await esperar("sin sesión", "POST", `/pedidos/${e1.id}/calificacion`, { body: { puntaje_comercio: 5 } }, 401);
+    await esperar("un comercio no califica", "POST", `/pedidos/${e1.id}/calificacion`,
+        { token: libreria, body: { puntaje_comercio: 5 } }, 403);
+    await esperar("Juan no califica un pedido de María", "POST", `/pedidos/${e1.id}/calificacion`,
+        { token: juanDeNuevo, body: { puntaje_comercio: 5 } }, 403, (datos) => datos.mensaje === "Ese pedido no es tuyo");
+
+    // --- Calificar ---
+    await esperar("María califica: 5 al comercio, 4 a la repartidora y un comentario", "POST", `/pedidos/${e1.id}/calificacion`,
+        { token: mariaDeNuevo, body: { puntaje_comercio: 5, puntaje_repartidor: 4, comentario: "Llegó rapidísimo" } }, 201,
+        (datos) => datos.mensaje === "¡Gracias por calificar!" && datos.calificacion.puntaje_comercio === 5 &&
+                   datos.calificacion.puntaje_repartidor === 4 && datos.calificacion.comentario === "Llegó rapidísimo");
+    await esperar("calificar dos veces no se puede", "POST", `/pedidos/${e1.id}/calificacion`,
+        { token: mariaDeNuevo, body: { puntaje_comercio: 1 } }, 409, (datos) => datos.mensaje.includes("Ya calificaste"));
+
+    // Doble clic: dos envios a la vez. El UNIQUE de pedido_id deja pasar uno solo y el otro da
+    // 409: nunca un 500 ni dos filas. El comentario en blanco se guarda como NULL (si quedara
+    // como texto vacio, la lista de opiniones, que trae solo las que tienen comentario, la
+    // mostraria).
+    const e2 = await armarPedidoEnCamino("E2");
+    await entregarPedido("E2", e2);
+    const dobleClic = { puntaje_comercio: 3, comentario: "   " };
+    const [clicA, clicB] = await Promise.all([
+        llamar("POST", `/pedidos/${e2.id}/calificacion`, { token: mariaDeNuevo, body: dobleClic }),
+        llamar("POST", `/pedidos/${e2.id}/calificacion`, { token: mariaDeNuevo, body: dobleClic })
+    ]);
+    const resultadoDobleClic = [clicA.status, clicB.status].sort().join(",");
+    verificar("doble clic sobre E2: un 201 y un 409, nunca un 500", resultadoDobleClic === "201,409",
+        `obtuvo ${resultadoDobleClic}: ${JSON.stringify([clicA.json, clicB.json])?.slice(0, 400)}`);
+
+    // --- Lo que se ve después ---
+    await esperar("el detalle muestra lo que mandó María y ya no ofrece calificar", "GET", `/pedidos/${e1.id}`, { token: mariaDeNuevo }, 200,
+        (datos) => datos.pedido.calificacion.puntaje_comercio === 5 && datos.pedido.calificacion.puntaje_repartidor === 4 &&
+                   datos.pedido.calificacion.comentario === "Llegó rapidísimo" && datos.pedido.se_puede_calificar === false);
+    await esperar("el detalle de E2: sin repartidor calificado ni comentario", "GET", `/pedidos/${e2.id}`, { token: mariaDeNuevo }, 200,
+        (datos) => datos.pedido.calificacion.puntaje_comercio === 3 && datos.pedido.calificacion.puntaje_repartidor === null &&
+                   datos.pedido.calificacion.comentario === null);
+    await esperar("un pedido entregado de antes sigue pudiéndose calificar", "GET", "/pedidos/5", { token: mariaDeNuevo }, 200,
+        (datos) => datos.pedido.estado === "entregado" && datos.pedido.se_puede_calificar === true && datos.pedido.calificacion === null);
+    await esperar("el historial marca cuáles están calificados", "GET", "/pedidos", { token: mariaDeNuevo }, 200,
+        (datos) => datos.pedidos.find((p) => p.id === e1.id)?.calificado === true &&
+                   datos.pedidos.find((p) => p.id === e2.id)?.calificado === true &&
+                   datos.pedidos.find((p) => p.id === 5)?.calificado === false &&
+                   datos.pedidos.find((p) => p.id === 3)?.calificado === false);
+
+    await esperar("la librería muestra su promedio y cuántas calificaciones tiene", "GET", "/comercios/2", {}, 200,
+        (datos) => datos.comercio.calificacion.promedio === 4 && datos.comercio.calificacion.cantidad === 2);
+    await esperar("la ferretería, que no tiene ninguna, no tiene promedio", "GET", "/comercios/1", {}, 200,
+        (datos) => datos.comercio.calificacion.promedio === null && datos.comercio.calificacion.cantidad === 0);
+
+    const opiniones = await esperar("las opiniones de la librería: solo la que tiene comentario", "GET", "/comercios/2/calificaciones", {}, 200,
+        (datos) => datos.calificaciones.length === 1 && datos.calificaciones[0].autor === "María G." &&
+                   datos.calificaciones[0].comentario === "Llegó rapidísimo" && datos.calificaciones[0].puntaje === 5 &&
+                   Boolean(datos.calificaciones[0].created_at) && datos.paginacion.total === 1 &&
+                   datos.resumen.promedio === 4 && datos.resumen.cantidad === 2);
+    verificar("y en ninguna parte aparece un correo", !JSON.stringify(opiniones.json).includes("@"));
+    await esperar("una página que no existe viene vacía", "GET", "/comercios/2/calificaciones?pagina=5", {}, 200,
+        (datos) => datos.calificaciones.length === 0 && datos.paginacion.total === 1);
+    await esperar("un comercio que no existe no tiene opiniones", "GET", "/comercios/999999/calificaciones", {}, 404);
+    await esperar("un id que no es un número", "GET", "/comercios/abc/calificaciones", {}, 400);
+
+    await esperar("la librería ve su propia calificación en su perfil", "GET", "/comercio/perfil", { token: libreria }, 200,
+        (datos) => datos.comercio.calificacion.promedio === 4 && datos.comercio.calificacion.cantidad === 2);
+    await esperar("Lucía ve la suya: solo cuenta la que le pusieron", "GET", "/repartidor/perfil", { token: luciaDeNuevo }, 200,
+        (datos) => datos.repartidor.calificacion.promedio === 4 && datos.repartidor.calificacion.cantidad === 1);
+    await esperar("Carlos, que no tiene ninguna, no tiene promedio", "GET", "/repartidor/perfil", { token: carlos }, 200,
+        (datos) => datos.repartidor.calificacion.promedio === null && datos.repartidor.calificacion.cantidad === 0);
+
+    await esperar("el catálogo trae las estrellas de cada comercio", "GET", "/comercios", {}, 200,
+        (datos) => {
+            const libreriaCatalogo = datos.comercios.find((c) => c.id === 2);
+            const ferreteriaCatalogo = datos.comercios.find((c) => c.id === 1);
+            return libreriaCatalogo.calificacion_cantidad === 2 && libreriaCatalogo.calificacion_promedio === 4 &&
+                   ferreteriaCatalogo.calificacion_cantidad === 0 && ferreteriaCatalogo.calificacion_promedio === null;
+        });
+    await esperar("María guarda la librería en favoritos", "PUT", "/favoritos/2", { token: mariaDeNuevo }, 201);
+    await esperar("y los favoritos traen lo mismo, porque salen de la misma consulta", "GET", "/favoritos", { token: mariaDeNuevo }, 200,
+        (datos) => datos.comercios.length === 1 && datos.comercios[0].calificacion_cantidad === 2 && datos.comercios[0].calificacion_promedio === 4);
+    await esperar("la saca: no deja nada guardado para el resto de la prueba", "DELETE", "/favoritos/2", { token: mariaDeNuevo }, 200);
+
+    // -----------------------------------------------------------------------
+    seccion("Catálogo por calificación");
+    // -----------------------------------------------------------------------
+    // Va despues de "Calificaciones" porque cuenta con lo que dejo: la libreria con dos
+    // calificaciones, 5 y 3 (promedio 4; ajustado, (8 + 2 x 3) / (2 + 2) = 3,5), y la ferreteria
+    // sin ninguna (ajustado 3). No crea nada: solo mira el catalogo con los filtros nuevos.
+    const idsDelCatalogo = (datos) => datos.comercios.map((c) => c.id).join(",");
+
+    await esperar("por defecto salen primero los mejor calificados: la librería, aunque se llame después", "GET", "/comercios", {}, 200,
+        (datos) => idsDelCatalogo(datos) === "2,1" && datos.paginacion.total === 2);
+    await esperar("orden=recomendados es lo mismo que no decir nada", "GET", "/comercios?orden=recomendados", {}, 200,
+        (datos) => idsDelCatalogo(datos) === "2,1");
+    await esperar("por nombre, la ferretería va antes que la librería", "GET", "/comercios?orden=nombre", {}, 200,
+        (datos) => idsDelCatalogo(datos) === "1,2" && datos.paginacion.total === 2);
+
+    await esperar("4 estrellas o más: solo la librería", "GET", "/comercios?calificacion_min=4", {}, 200,
+        (datos) => idsDelCatalogo(datos) === "2" && datos.paginacion.total === 1);
+    await esperar("5 estrellas o más: ninguna", "GET", "/comercios?calificacion_min=5", {}, 200,
+        (datos) => datos.comercios.length === 0 && datos.paginacion.total === 0);
+    await esperar("1 estrella o más: los comercios sin calificaciones tampoco pasan el filtro", "GET", "/comercios?calificacion_min=1", {}, 200,
+        (datos) => idsDelCatalogo(datos) === "2" && datos.paginacion.total === 1);
+
+    // El total cuenta lo mismo que la lista: el COUNT(*) usa las mismas condiciones, juntos o por separado
+    await esperar("filtro y paginación juntos: una por página, y el total sigue siendo el del filtro", "GET", "/comercios?calificacion_min=4&limite=1", {}, 200,
+        (datos) => idsDelCatalogo(datos) === "2" && datos.paginacion.total === 1 && datos.paginacion.limite === 1);
+    await esperar("sin filtro, la segunda página de a una es la ferretería y el total es 2", "GET", "/comercios?limite=1&pagina=2", {}, 200,
+        (datos) => idsDelCatalogo(datos) === "1" && datos.paginacion.total === 2);
+    await esperar("la búsqueda y la calificación se combinan: la ferretería existe pero no pasa el filtro", "GET", "/comercios?buscar=ferre&calificacion_min=4", {}, 200,
+        (datos) => datos.comercios.length === 0 && datos.paginacion.total === 0);
+    await esperar("sin el filtro de calificación, sí", "GET", "/comercios?buscar=ferre", {}, 200,
+        (datos) => idsDelCatalogo(datos) === "1" && datos.paginacion.total === 1);
+    await esperar("el rubro y la calificación se combinan", "GET", `/comercios?categoria=${encodeURIComponent("Librería")}&calificacion_min=4&orden=nombre`, {}, 200,
+        (datos) => idsDelCatalogo(datos) === "2" && datos.paginacion.total === 1);
+
+    // Valores que no sirven: 400 con el mensaje que explica cuáles valen
+    for (const valor of ["0", "6", "abc", "4.5", "-1", "04"]) {
+        await esperar(`calificacion_min=${valor} no vale`, "GET", `/comercios?calificacion_min=${valor}`, {}, 400,
+            (datos) => datos.mensaje === "calificacion_min tiene que ser un número entero de 1 a 5");
+    }
+    await esperar("calificacion_min como arreglo", "GET", "/comercios?calificacion_min[]=4", {}, 400,
+        (datos) => datos.mensaje === "calificacion_min tiene que ser un número entero de 1 a 5");
+    for (const valor of ["precio", "constructor", "Nombre", "nombre,recomendados"]) {
+        await esperar(`orden=${valor} no vale`, "GET", `/comercios?orden=${valor}`, {}, 400,
+            (datos) => datos.mensaje === "orden tiene que ser uno de: recomendados, nombre");
+    }
+    await esperar("orden como arreglo", "GET", "/comercios?orden[]=nombre", {}, 400);
+
+    // Los favoritos arman la consulta en el mismo lugar: aceptan lo mismo y lo cuentan igual
+    await esperar("María guarda la ferretería", "PUT", "/favoritos/1", { token: mariaDeNuevo }, 201);
+    await esperar("y la librería", "PUT", "/favoritos/2", { token: mariaDeNuevo }, 201);
+    await esperar("sus favoritos también salen por calificación", "GET", "/favoritos", { token: mariaDeNuevo }, 200,
+        (datos) => idsDelCatalogo(datos) === "2,1" && datos.paginacion.total === 2);
+    await esperar("o por nombre", "GET", "/favoritos?orden=nombre", { token: mariaDeNuevo }, 200,
+        (datos) => idsDelCatalogo(datos) === "1,2");
+    await esperar("4 estrellas o más entre sus favoritos: solo la librería, y el total es 1", "GET", "/favoritos?calificacion_min=4", { token: mariaDeNuevo }, 200,
+        (datos) => idsDelCatalogo(datos) === "2" && datos.paginacion.total === 1);
+    await esperar("filtro y paginación juntos también ahí", "GET", "/favoritos?calificacion_min=1&limite=1&pagina=1", { token: mariaDeNuevo }, 200,
+        (datos) => idsDelCatalogo(datos) === "2" && datos.paginacion.total === 1);
+    await esperar("calificacion_min inválido en los favoritos", "GET", "/favoritos?calificacion_min=6", { token: mariaDeNuevo }, 400,
+        (datos) => datos.mensaje === "calificacion_min tiene que ser un número entero de 1 a 5");
+    await esperar("orden inválido en los favoritos", "GET", "/favoritos?orden=precio", { token: mariaDeNuevo }, 400,
+        (datos) => datos.mensaje === "orden tiene que ser uno de: recomendados, nombre");
+    await esperar("María saca la librería: no deja nada guardado para el resto de la prueba", "DELETE", "/favoritos/2", { token: mariaDeNuevo }, 200);
+    await esperar("y la ferretería", "DELETE", "/favoritos/1", { token: mariaDeNuevo }, 200);
+
+    // -----------------------------------------------------------------------
     seccion("Semana 14 - Limite de intentos (va ultimo: bloquea los logins un rato)");
     // -----------------------------------------------------------------------
     let limitado = false;

@@ -75,7 +75,7 @@ Para ver qué hay, entrá a "Comercios": podés filtrar por rubro o usar el busc
 
 Como cliente, en "Comercios" ves la lista de los comercios de ATuPuerta, cada uno con su rubro y su horario de atención. El rubro lo elige cada comercio al registrarse, así que los que hay dependen de los comercios registrados: por ejemplo supermercado, almacén, ferretería, librería, indumentaria, farmacia, verdulería, panadería, kiosco, mascotas o electrónica.
 
-Arriba de la lista hay un botón por cada rubro que existe, para ver solo esos comercios, y "Todos" para volver a verlos a todos. Al entrar a un comercio ves sus productos, y si tiene de varias categorías, los podés filtrar.
+Arriba de la lista hay un botón por cada rubro que existe, para ver solo esos comercios, y "Todos" para volver a verlos a todos. Debajo de los rubros, "Ordenar por" deja la lista en "Recomendados", con los mejor calificados primero (así arranca), o por "Nombre (A-Z)", y el botón "4 o más", con una estrella, muestra solo los comercios con 4 estrellas de promedio o más. Si con los filtros no queda ninguno, "Sacar los filtros" los quita. Cada comercio muestra sus estrellas y cuántas calificaciones tiene, o "Nuevo" si todavía no tiene ninguna. Al entrar a un comercio ves sus productos, y si tiene de varias categorías, los podés filtrar.
 
 ## ¿Qué hago si no me llega el código de verificación?
 
@@ -88,3 +88,15 @@ El código vale 15 minutos y admite 5 intentos: si vence o los agotás, pedí ot
 Como cliente, el envío lo pagás vos y se suma al total de cada pedido, con cualquier medio de pago. La app lo calcula según la distancia del comercio a tu dirección de entrega: $500 fijos más $80 por kilómetro, redondeado al peso. Por ejemplo, un recorrido de 3 km cuesta $740.
 
 Lo ves antes de confirmar: en el carrito, debajo de cada comercio, y en el checkout, donde el resumen muestra los productos, el envío y el "Total a pagar". Si tu carrito tiene productos de más de un comercio, hay un envío por cada pedido, porque cada uno lo lleva un repartidor. Si en el checkout cambiás la dirección de entrega, el envío se vuelve a calcular. Ese monto es lo que gana el repartidor por llevarte el pedido.
+
+## ¿Cómo guardo un comercio en favoritos?
+
+Como cliente, en "Comercios" cada comercio tiene un corazón arriba a la derecha de su tarjeta, y también uno junto al nombre cuando entrás a verlo. Tocalo para guardar el comercio en favoritos: el corazón se rellena. Si lo tocás de nuevo, lo sacás. Sin sesión, o con una cuenta que no es de cliente, el corazón no aparece: los favoritos son solo para clientes.
+
+Para ver solo los que guardaste, tocá "Favoritos", en la fila de filtros que está debajo de los rubros: la lista muestra tus comercios guardados, y la podés combinar con la búsqueda, con un rubro, con el orden y con "4 o más". Si todavía no guardaste ninguno, la app te lo avisa. No hay límite de favoritos. Si un comercio se da de baja, deja de aparecer en tu lista, y vuelve solo si lo reactivan.
+
+## ¿Cómo califico un pedido?
+
+Como cliente, cuando un pedido está entregado lo podés calificar, una sola vez. Entrá a "Mis pedidos" y tocá "Calificalo" en ese pedido, o abrí su detalle: ahí aparece la tarjeta "¿Cómo te fue?". Elegí de 1 a 5 estrellas para el comercio, que es obligatorio, y si querés también para el repartidor que te lo llevó, que es opcional. Podés sumar un comentario de hasta 300 caracteres. Para terminar, tocá "Enviar calificación". Se puede hacer en cualquier momento después de la entrega, y el aviso de "pedido entregado" te lo recuerda.
+
+Una vez enviada no se puede editar ni borrar: la tarjeta pasa a mostrar lo que mandaste. El comentario es público y se firma con tu nombre y la inicial de tu apellido, por ejemplo "María G.", nunca con tu correo. Las estrellas de cada comercio se ven en el listado de comercios y en su página, donde también están las opiniones de otros clientes. Un comercio que todavía no tiene calificaciones dice "Nuevo".

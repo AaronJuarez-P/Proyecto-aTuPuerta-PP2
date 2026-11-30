@@ -1,21 +1,35 @@
 import { Link, useSearchParams } from 'react-router'
-import { Clock, MapPin, Package, Search, Store } from 'lucide-react'
+import { Clock, Heart, MapPin, Package, Search, Star, Store } from 'lucide-react'
 import { buscarProductos, listarComercios } from '../../api/catalogo'
+import { listarFavoritos } from '../../api/favoritos'
+import BotonFavorito from '../../components/BotonFavorito/BotonFavorito'
 import { Cargando, EstadoVacio, IconoRubro, MensajeError, MiniaturaRubro, Paginacion } from '../../components/Comunes/Comunes'
+import { Estrellas } from '../../components/Estrellas/Estrellas'
 import { useCarga } from '../../hooks/useCarga'
+import { useFavoritos } from '../../hooks/useFavoritos'
 import { formatearPrecio, plural } from '../../utils/formato'
 import { urlImagen } from '../../utils/imagenes'
 import './Comercios.css'
 
 const COMERCIOS_POR_PAGINA = 12
 
-// Los filtros viven en la URL (?categoria=&buscar=&pagina=): así la landing puede
-// linkear directo a un rubro y el botón "atrás" del navegador vuelve al filtro anterior.
+// El chip "4 o más" filtra por calificacion_min=4. El backend acepta de 1 a 5, pero la pantalla
+// ofrece uno solo: es el corte que más se usa en las apps de delivery.
+const CALIFICACION_MINIMA = 4
+
+// Los filtros viven en la URL (?categoria=&buscar=&favoritos=1&calificacion_min=4&orden=nombre&
+// pagina=): así la landing puede linkear directo a un rubro y el botón "atrás" del navegador
+// vuelve al filtro anterior. El orden por defecto, "recomendados", no se escribe en la URL.
 export default function Comercios() {
   const [parametros, setParametros] = useSearchParams()
   const categoria = parametros.get('categoria') ?? ''
   const buscar = parametros.get('buscar') ?? ''
+  const soloFavoritos = parametros.get('favoritos') === '1'
+  const soloBuenas = parametros.get('calificacion_min') === String(CALIFICACION_MINIMA)
+  const orden = parametros.get('orden') === 'nombre' ? 'nombre' : 'recomendados'
   const pagina = Number(parametros.get('pagina')) || 1
+
+  const favoritos = useFavoritos()
 
   // Las categorías salen de los comercios que existen, no de una lista fija
   const categorias = useCarga(async () => {
@@ -23,21 +37,52 @@ export default function Comercios() {
     return [...new Set(comercios.map((comercio) => comercio.categoria))].sort((a, b) => a.localeCompare(b, 'es'))
   }, [])
 
-  const comercios = useCarga(
-    () => listarComercios({ categoria, buscar, pagina, limite: COMERCIOS_POR_PAGINA }),
-    [categoria, buscar, pagina]
-  )
+  // Con el chip "Favoritos" la grilla sale de los favoritos del cliente, con los mismos
+  // filtros. Sin sesión de cliente no hay nada que pedir.
+  const comercios = useCarga(() => {
+    const filtros = {
+      categoria,
+      buscar,
+      orden,
+      calificacion_min: soloBuenas ? CALIFICACION_MINIMA : '',
+      pagina,
+      limite: COMERCIOS_POR_PAGINA,
+    }
 
-  // CU04: el mismo texto también busca productos, de cualquier comercio
+    if (!soloFavoritos) {
+      return listarComercios(filtros)
+    }
+
+    return favoritos.habilitado ? listarFavoritos(filtros) : Promise.resolve(null)
+  }, [soloFavoritos, favoritos.habilitado, categoria, buscar, orden, soloBuenas, pagina])
+
+  // CU04: el mismo texto también busca productos, de cualquier comercio. En la lista de
+  // favoritos no: ahí el texto solo filtra los comercios guardados.
   const productos = useCarga(
-    () => (buscar ? buscarProductos({ buscar, limite: 8 }) : Promise.resolve(null)),
-    [buscar]
+    () => (buscar && !soloFavoritos ? buscarProductos({ buscar, limite: 8 }) : Promise.resolve(null)),
+    [buscar, soloFavoritos]
   )
 
   function cambiarFiltros(cambios) {
-    const siguientes = { categoria, buscar, ...cambios }
+    const siguientes = {
+      categoria,
+      buscar,
+      favoritos: soloFavoritos ? '1' : '',
+      calificacion_min: soloBuenas ? String(CALIFICACION_MINIMA) : '',
+      orden: orden === 'nombre' ? 'nombre' : '',
+      ...cambios,
+    }
     const limpios = Object.fromEntries(Object.entries(siguientes).filter(([, valor]) => valor))
     setParametros(limpios)
+  }
+
+  // En la lista de favoritos, sacar un comercio lo tiene que hacer desaparecer
+  async function alternarFavorito(comercio) {
+    const guardado = await favoritos.alternar(comercio)
+
+    if (soloFavoritos && guardado === false) {
+      comercios.recargar()
+    }
   }
 
   function manejarBusqueda(evento) {
@@ -46,10 +91,15 @@ export default function Comercios() {
     cambiarFiltros({ buscar: texto.trim(), pagina: undefined })
   }
 
+  // El orden no es un filtro: es cómo se prefiere ver la lista, y "Sacar los filtros" lo deja
   function limpiarFiltros() {
-    setParametros({})
+    setParametros(orden === 'nombre' ? { orden: 'nombre' } : {})
   }
 
+  // ?favoritos=1 sin ser cliente: no hay favoritos que mostrar, y se invita a entrar
+  const pideFavoritosSinSesion = soloFavoritos && !favoritos.habilitado
+  // Solo los favoritos, sin otro filtro: si no hay ninguno es porque no guardó ninguno
+  const soloFavoritosSinMas = soloFavoritos && !categoria && !buscar && !soloBuenas
   const lista = comercios.datos?.comercios ?? []
   const total = comercios.datos?.paginacion?.total ?? 0
   const productosEncontrados = productos.datos?.productos ?? []
@@ -85,29 +135,71 @@ export default function Comercios() {
 
       <section className="comercios-content">
         {categorias.datos?.length > 0 && (
-          <div className="category-filters" role="group" aria-label="Rubros">
-            <button
-              type="button"
-              className={!categoria ? 'active' : ''}
-              onClick={() => cambiarFiltros({ categoria: '', pagina: undefined })}
-            >
-              Todos
-            </button>
-
-            {categorias.datos.map((nombre) => (
+          <>
+            <div className="category-filters" role="group" aria-label="Rubros">
               <button
                 type="button"
-                key={nombre}
-                className={categoria === nombre ? 'active' : ''}
-                onClick={() => cambiarFiltros({ categoria: nombre, pagina: undefined })}
+                className={!categoria ? 'active' : ''}
+                onClick={() => cambiarFiltros({ categoria: '', pagina: undefined })}
               >
-                <IconoRubro categoria={nombre} size={16} /> {nombre}
+                Todos
               </button>
-            ))}
-          </div>
+
+              {categorias.datos.map((nombre) => (
+                <button
+                  type="button"
+                  key={nombre}
+                  className={categoria === nombre ? 'active' : ''}
+                  onClick={() => cambiarFiltros({ categoria: nombre, pagina: undefined })}
+                >
+                  <IconoRubro categoria={nombre} size={16} /> {nombre}
+                </button>
+              ))}
+            </div>
+
+            {/* Cómo se ordena y qué se filtra, debajo de los rubros. También viven en la URL. */}
+            <div className="category-filters category-filters-ultima" role="group" aria-label="Orden y filtros">
+              <div className="orden-catalogo">
+                <label htmlFor="orden-catalogo">Ordenar por</label>
+                <select
+                  id="orden-catalogo"
+                  value={orden}
+                  onChange={(evento) => cambiarFiltros({ orden: evento.target.value === 'nombre' ? 'nombre' : '', pagina: undefined })}
+                >
+                  <option value="recomendados">Recomendados</option>
+                  <option value="nombre">Nombre (A-Z)</option>
+                </select>
+              </div>
+
+              {/* "4 o más" sobre el promedio de verdad: lo explica el texto para lectores de pantalla */}
+              <button
+                type="button"
+                className={soloBuenas ? 'active' : ''}
+                aria-pressed={soloBuenas}
+                onClick={() => cambiarFiltros({
+                  calificacion_min: soloBuenas ? '' : String(CALIFICACION_MINIMA),
+                  pagina: undefined,
+                })}
+              >
+                <Star size={16} /> {CALIFICACION_MINIMA} o más<span className="texto-oculto"> estrellas</span>
+              </button>
+
+              {/* Solo para clientes: son los únicos que tienen favoritos */}
+              {favoritos.habilitado && (
+                <button
+                  type="button"
+                  className={soloFavoritos ? 'active' : ''}
+                  aria-pressed={soloFavoritos}
+                  onClick={() => cambiarFiltros({ favoritos: soloFavoritos ? '' : '1', pagina: undefined })}
+                >
+                  <Heart size={16} /> Favoritos
+                </button>
+              )}
+            </div>
+          </>
         )}
 
-        {buscar && productosEncontrados.length > 0 && (
+        {buscar && !soloFavoritos && productosEncontrados.length > 0 && (
           <section className="productos-encontrados" aria-labelledby="titulo-productos">
             <div className="comercios-header">
               <div>
@@ -145,8 +237,8 @@ export default function Comercios() {
 
         <div className="comercios-header">
           <div>
-            <p className="eyebrow">CERCA TUYO</p>
-            <h2>{categoria || 'Comercios disponibles'}</h2>
+            <p className="eyebrow">{soloFavoritos ? 'TUS FAVORITOS' : 'CERCA TUYO'}</p>
+            <h2>{categoria || (soloFavoritos ? 'Comercios guardados' : 'Comercios disponibles')}</h2>
           </div>
 
           {comercios.datos && <span className="comercios-count">{plural(total, 'comercio')}</span>}
@@ -154,33 +246,66 @@ export default function Comercios() {
 
         <MensajeError error={comercios.error} alReintentar={comercios.recargar} />
 
-        {comercios.cargando && !comercios.datos ? (
+        {pideFavoritosSinSesion ? (
+          <EstadoVacio
+            icono={Heart}
+            titulo="Tus favoritos"
+            accion={
+              <div className="acciones">
+                <Link className="boton boton-primario" to={`/login?volver=${encodeURIComponent('/comercios?favoritos=1')}`}>
+                  Iniciar sesión
+                </Link>
+                <button type="button" className="boton boton-secundario" onClick={limpiarFiltros}>
+                  Ver todos los comercios
+                </button>
+              </div>
+            }
+          >
+            Iniciá sesión como cliente para ver tus favoritos
+          </EstadoVacio>
+        ) : comercios.cargando && !comercios.datos ? (
           <Cargando texto="Buscando comercios…" />
         ) : lista.length === 0 && !comercios.error ? (
           <EstadoVacio
-            icono={Store}
-            titulo="No encontramos comercios"
+            icono={soloFavoritos ? Heart : Store}
+            titulo={soloFavoritosSinMas ? 'Sin favoritos todavía' : 'No encontramos comercios'}
             accion={
-              (categoria || buscar) && (
+              (categoria || buscar || soloFavoritos || soloBuenas) && (
                 <button type="button" className="boton boton-secundario" onClick={limpiarFiltros}>
-                  Ver todos los comercios
+                  {soloFavoritosSinMas ? 'Ver todos los comercios' : 'Sacar los filtros'}
                 </button>
               )
             }
           >
-            {buscar || categoria
-              ? 'Probá con otra búsqueda o sacá el filtro de rubro.'
-              : 'Todavía no hay comercios activos en la plataforma.'}
+            {soloFavoritosSinMas
+              ? 'Todavía no guardaste comercios. Tocá el corazón de uno para tenerlo a mano.'
+              : buscar || categoria || soloBuenas
+                ? 'Probá con otra búsqueda o sacá los filtros.'
+                : 'Todavía no hay comercios activos en la plataforma.'}
           </EstadoVacio>
         ) : (
           <div className="comercios-grid">
             {lista.map((comercio) => (
               <article className="comercio-card" key={comercio.id}>
+                {favoritos.habilitado && (
+                  <BotonFavorito
+                    className="comercio-favorito"
+                    activo={favoritos.esFavorito(comercio.id)}
+                    nombre={comercio.nombre}
+                    alAlternar={() => alternarFavorito(comercio)}
+                  />
+                )}
+
                 <MiniaturaRubro categoria={comercio.categoria} src={urlImagen(comercio.logo)} logo className="comercio-icon" />
 
                 <div className="comercio-info">
                   <span className="comercio-category">{comercio.categoria}</span>
                   <h3>{comercio.nombre}</h3>
+                  <Estrellas
+                    className="comercio-estrellas"
+                    valor={comercio.calificacion_promedio}
+                    cantidad={comercio.calificacion_cantidad}
+                  />
                   <p>
                     <MapPin size={16} /> {comercio.direccion}
                     <br />

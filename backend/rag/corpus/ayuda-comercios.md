@@ -51,3 +51,9 @@ El horario de atención es el de tu comercio, y los clientes lo ven en la págin
 Como comercio, el logo se cambia desde tu perfil (tu nombre, en la barra de arriba), en la sección "Logo del comercio": tocá "Cambiar imagen", o "Elegir imagen" si todavía no tiene, y elegí el archivo. Se guarda en el momento, sin otro botón. Con "Quitar imagen" lo sacás. Los clientes lo ven en el listado de comercios y en la página de tu comercio.
 
 Para la foto de un producto, entrá a "Productos", tocá "Editar" en la fila del producto y usá "Cambiar imagen" o "Quitar imagen", arriba del formulario. El cambio se guarda con "Guardar cambios" y queda en el "Historial" del producto. Sirven imágenes JPG, PNG o WebP, y la app las achica antes de subirlas. Lo que no tiene imagen se muestra con el ícono de su rubro.
+
+## ¿Dónde veo las opiniones de mis clientes?
+
+Como comercio, tu calificación está en tu panel, arriba de las pestañas: la tarjeta "Tu calificación" muestra las estrellas, el promedio y cuántas calificaciones tenés. El botón "Ver opiniones" te lleva a la página pública de tu comercio, donde los clientes ven lo mismo que vos. Ahí, en "Lo que dicen los clientes", están las opiniones que dejaron un comentario, de las más nuevas a las más viejas, firmadas con el nombre y la inicial del apellido del cliente.
+
+Los clientes califican los pedidos entregados, de 1 a 5 estrellas, una sola vez por pedido. El promedio cuenta todas las calificaciones, tengan o no comentario, y mientras no tengas ninguna tu comercio figura como "Nuevo". Las calificaciones no se pueden editar ni borrar, y desde la app no se pueden responder.

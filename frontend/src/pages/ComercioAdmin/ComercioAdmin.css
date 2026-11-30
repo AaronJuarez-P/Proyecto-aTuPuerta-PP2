@@ -62,8 +62,36 @@
     font-size: 0.85rem;
   }
   
+  /* TU CALIFICACIÓN: las estrellas que le dieron los clientes, y el camino a sus opiniones */
+
+  .comercio-admin-page .comercio-calificacion-card {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 24px;
+    margin: -20px 0 30px;
+    padding: 16px 22px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface);
+  }
+
+  .comercio-admin-page .comercio-calificacion-info {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+  }
+
+  /* Hijo directo: las estrellas también son spans y tienen sus colores */
+  .comercio-admin-page .comercio-calificacion-info > .comercio-calificacion-etiqueta {
+    color: var(--ink);
+    font-weight: 700;
+  }
+
   /* LISTA */
-  
+
   .comercio-admin-page .pedidos-admin-list {
     display: flex;
     flex-direction: column;

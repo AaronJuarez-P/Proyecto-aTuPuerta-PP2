@@ -7,6 +7,8 @@ const {
     obtenerFechaQuery
 } = require('../utils/validacion');
 const { cambiarEstadoPedido } = require('../services/pedido.service');
+const { leerFiltrosCatalogo, consultarComercios } = require('../services/catalogo.service');
+const { resumenComercio } = require('../services/calificacion.service');
 const { emitirEstadoDePedido } = require('../services/tiemporeal.service');
 const { geocodificarDireccion } = require('../services/maps.service');
 const { guardarImagen, borrarImagen } = require('../services/imagen.service');
@@ -27,55 +29,29 @@ const responderError = (res, codigo, mensaje) => {
 };
 
 // CU03 - Explorar comercios
-// GET /api/comercios?categoria=&buscar=&pagina=&limite=
+// GET /api/comercios?categoria=&buscar=&orden=&calificacion_min=&pagina=&limite=
+//
+// orden: recomendados (por defecto: los mejor calificados primero) o nombre.
+// calificacion_min: un entero de 1 a 5.
+//
+// La consulta vive en catalogo.service.js: GET /api/favoritos arma el mismo listado, y
+// asi los dos aceptan los mismos filtros y cuentan el total igual.
 const listarComercios = async (req, res) => {
     try {
-        const categoria = obtenerTextoQuery(req.query.categoria);
-        const buscar = obtenerTextoQuery(req.query.buscar);
+        const filtros = leerFiltrosCatalogo(req.query);
 
-        if (categoria === null || buscar === null) {
-            return responderError(res, 400, "Los filtros categoria y buscar tienen que ser texto");
+        if (filtros.error) {
+            return responderError(res, 400, filtros.error);
         }
 
-        const { limite, pagina, offset } = obtenerPaginacion(req.query);
-
-        // Se arman las condiciones dinamicamente segun los filtros que llegaron
-        const condiciones = ['activo = TRUE'];
-        const parametros = [];
-
-        if (categoria !== "") {
-            condiciones.push('categoria = ?');
-            parametros.push(categoria);
-        }
-
-        if (buscar !== "") {
-            condiciones.push('nombre LIKE ?');
-            parametros.push(`%${buscar}%`);
-        }
-
-        const where = `WHERE ${condiciones.join(' AND ')}`;
-
-        const [total] = await database.query(
-            `SELECT COUNT(*) AS cantidad FROM comercios ${where}`,
-            parametros
-        );
-
-        // logo: el nombre del archivo, que se sirve en /imagenes/<logo>, o null
-        const [comercios] = await database.query(
-            `SELECT id, nombre, categoria, direccion, horario_atencion, logo
-            FROM comercios
-            ${where}
-            ORDER BY nombre ASC
-            LIMIT ? OFFSET ?`,
-            [...parametros, limite, offset]
-        );
+        const { comercios, total } = await consultarComercios(database, filtros);
 
         return res.status(200).json({
             codigo: 200,
             estado: "exito",
             datos: {
                 comercios,
-                paginacion: { pagina, limite, total: total[0].cantidad }
+                paginacion: { pagina: filtros.pagina, limite: filtros.limite, total }
             }
         });
 
@@ -109,10 +85,14 @@ const obtenerComercio = async (req, res) => {
             return responderError(res, 404, "Comercio no encontrado");
         }
 
+        // calificacion: { promedio, cantidad }. Las opiniones con comentario estan en
+        // GET /api/comercios/:id/calificaciones.
+        const calificacion = await resumenComercio(database, id);
+
         return res.status(200).json({
             codigo: 200,
             estado: "exito",
-            datos: { comercio: comercios[0] }
+            datos: { comercio: { ...comercios[0], calificacion } }
         });
 
     } catch (error) {
@@ -343,10 +323,13 @@ const obtenerPerfilComercio = async (req, res) => {
     try {
         const comercio = await buscarPerfilComercio(database, req.comercioId);
 
+        // Lo que ven sus clientes: el promedio y cuantas calificaciones tiene
+        const calificacion = await resumenComercio(database, req.comercioId);
+
         return res.status(200).json({
             codigo: 200,
             estado: "exito",
-            datos: { comercio }
+            datos: { comercio: { ...comercio, calificacion } }
         });
 
     } catch (error) {

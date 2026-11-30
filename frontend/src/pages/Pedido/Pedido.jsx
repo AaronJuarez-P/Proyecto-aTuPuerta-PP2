@@ -9,8 +9,10 @@ import {
   repetirPedido,
   simularPago,
 } from '../../api/pedidos'
+import { LARGO_MAXIMO_COMENTARIO, calificarPedido } from '../../api/calificaciones'
 import { seguirPedidoEnVivo } from '../../api/tiempoReal'
 import { Cargando, EstadoBadge, MensajeError, MiniaturaRubro, Modal } from '../../components/Comunes/Comunes'
+import { Estrellas, SelectorEstrellas } from '../../components/Estrellas/Estrellas'
 import FormularioReclamo from '../../components/FormularioReclamo/FormularioReclamo'
 import MapaSeguimiento from '../../components/MapaSeguimiento/MapaSeguimiento'
 import { useAvisos } from '../../context/avisos'
@@ -344,6 +346,10 @@ export default function Pedido() {
           </section>
         )}
 
+        {/* Entregado: se pide la opinión, o se muestra la que ya se mandó (no se edita) */}
+        {pedido.se_puede_calificar && <TarjetaCalificar pedido={pedido} alCalificar={recargarDetalle} />}
+        {estado === 'entregado' && pedido.calificacion && <CalificacionEnviada pedido={pedido} />}
+
         {CON_SEGUIMIENTO.includes(estado) && (
           <section className="pedido-card seguimiento">
             <div className="seguimiento-encabezado">
@@ -511,6 +517,124 @@ export default function Pedido() {
         <FormularioReclamo pedidoId={pedido.id} alTerminar={cerrarModal} />
       </Modal>
     </main>
+  )
+}
+
+// La tarjeta "¿Cómo te fue?" de un pedido entregado que todavía no se calificó. Al comercio es
+// obligatoria; al repartidor y el comentario, opcionales. Una vez enviada no se edita: el
+// detalle se recarga y en su lugar queda CalificacionEnviada.
+function TarjetaCalificar({ pedido, alCalificar }) {
+  const avisar = useAvisos()
+  const [puntajeComercio, setPuntajeComercio] = useState(0)
+  const [puntajeRepartidor, setPuntajeRepartidor] = useState(0)
+  const [comentario, setComentario] = useState('')
+  const [error, setError] = useState('')
+  const [enviando, setEnviando] = useState(false)
+
+  // Elegir las estrellas es lo que corrige el aviso de "elegí cuántas estrellas": se va solo
+  function elegirPuntajeComercio(puntaje) {
+    setPuntajeComercio(puntaje)
+    setError('')
+  }
+
+  async function enviar(evento) {
+    evento.preventDefault()
+    setError('')
+
+    if (!puntajeComercio) {
+      setError(`Elegí cuántas estrellas le das a ${pedido.comercio}.`)
+      return
+    }
+
+    setEnviando(true)
+
+    try {
+      await calificarPedido(pedido.id, { puntajeComercio, puntajeRepartidor, comentario: comentario.trim() })
+      avisar('¡Gracias por calificar!')
+      alCalificar()
+    } catch (errorCalificacion) {
+      // 409: ya estaba calificado (por ejemplo, desde otra pestaña). Recargar muestra lo que quedó.
+      if (errorCalificacion.codigo === 409) {
+        avisar(errorCalificacion.message, 'error')
+        alCalificar()
+      }
+
+      setError(errorCalificacion.message)
+      setEnviando(false)
+    }
+  }
+
+  return (
+    <section className="pedido-card pedido-calificar">
+      <h2>¿Cómo te fue?</h2>
+      <p>Tu opinión ayuda a otros clientes y a {pedido.comercio} a mejorar.</p>
+
+      <form className="formulario" onSubmit={enviar}>
+        <SelectorEstrellas leyenda="Al comercio" valor={puntajeComercio} alCambiar={elegirPuntajeComercio} deshabilitado={enviando} />
+
+        {pedido.repartidor && (
+          <SelectorEstrellas
+            leyenda={`A ${pedido.repartidor}, quien te lo llevó (opcional)`}
+            valor={puntajeRepartidor}
+            alCambiar={setPuntajeRepartidor}
+            alLimpiar={() => setPuntajeRepartidor(0)}
+            deshabilitado={enviando}
+          />
+        )}
+
+        <div className="campo-form">
+          <label htmlFor="comentario-calificacion">Comentario (opcional)</label>
+          <textarea
+            id="comentario-calificacion"
+            value={comentario}
+            onChange={(evento) => setComentario(evento.target.value)}
+            placeholder="Contanos cómo estuvo el pedido. Lo van a poder leer otros clientes."
+            maxLength={LARGO_MAXIMO_COMENTARIO}
+            disabled={enviando}
+          />
+          <small>
+            Es público y se firma con tu nombre y la inicial del apellido, nunca con tu correo.
+            {' '}{comentario.length}/{LARGO_MAXIMO_COMENTARIO}
+          </small>
+        </div>
+
+        {error && <p className="aviso-form aviso-form-error" role="alert">{error}</p>}
+
+        <div className="acciones">
+          <button type="submit" className="boton boton-primario" disabled={enviando}>
+            {enviando ? 'Enviando…' : 'Enviar calificación'}
+          </button>
+        </div>
+      </form>
+    </section>
+  )
+}
+
+// Lo que el cliente ya mandó, en el lugar de la tarjeta para calificar
+function CalificacionEnviada({ pedido }) {
+  const { calificacion } = pedido
+
+  return (
+    <section className="pedido-card pedido-calificacion">
+      <h2>Tu calificación</h2>
+
+      <div className="calificacion-fila">
+        <span>{pedido.comercio}</span>
+        <Estrellas valor={calificacion.puntaje_comercio} />
+      </div>
+
+      {calificacion.puntaje_repartidor && (
+        <div className="calificacion-fila">
+          <span>{pedido.repartidor ?? 'Repartidor'}</span>
+          <Estrellas valor={calificacion.puntaje_repartidor} />
+        </div>
+      )}
+
+      {calificacion.comentario && <blockquote className="calificacion-comentario">{calificacion.comentario}</blockquote>}
+
+      {/* El guion y no un punto: la hora en 12 horas ya termina con "p. m." */}
+      <p className="calificacion-fecha">Calificaste este pedido el {formatearFecha(calificacion.created_at)} — ¡Gracias por tu opinión!</p>
+    </section>
   )
 }
 

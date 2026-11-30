@@ -102,7 +102,8 @@ const listarMisPedidos = async (req, res) => {
                     co.id AS comercio_id, co.nombre AS comercio,
                     (SELECT COALESCE(SUM(ip.cantidad), 0)
                      FROM items_pedido ip
-                     WHERE ip.pedido_id = pe.id) AS cantidad_productos
+                     WHERE ip.pedido_id = pe.id) AS cantidad_productos,
+                    EXISTS (SELECT 1 FROM calificaciones ca WHERE ca.pedido_id = pe.id) AS calificado
              FROM pedidos pe
              INNER JOIN comercios co ON co.id = pe.comercio_id
              ${where}
@@ -120,7 +121,9 @@ const listarMisPedidos = async (req, res) => {
                     total: Number(pedido.total),
                     costo_envio: Number(pedido.costo_envio),
                     total_a_pagar: Number(pedido.total_a_pagar),
-                    cantidad_productos: Number(pedido.cantidad_productos)
+                    cantidad_productos: Number(pedido.cantidad_productos),
+                    // El front ofrece "Calificalo" solo en los entregados que todavia no lo estan
+                    calificado: Boolean(pedido.calificado)
                 })),
                 paginacion: { pagina, limite, total: total[0].cantidad }
             }
@@ -187,6 +190,17 @@ const obtenerMiPedido = async (req, res) => {
             [id]
         );
 
+        // Lo que el cliente ya mando (null si todavia no califico). Se puede calificar un
+        // pedido entregado que no tiene calificacion: es lo que decide si el front muestra
+        // la tarjeta "¿Cómo te fue?" o lo que se mando.
+        const [calificaciones] = await database.query(
+            `SELECT puntaje_comercio, puntaje_repartidor, comentario, created_at
+             FROM calificaciones
+             WHERE pedido_id = ?`,
+            [id]
+        );
+        const calificacion = calificaciones[0] ?? null;
+
         return res.status(200).json({
             codigo: 200,
             estado: "exito",
@@ -198,6 +212,8 @@ const obtenerMiPedido = async (req, res) => {
                     total_a_pagar: Number(pedido.total_a_pagar),
                     distancia_km: Number(pedido.distancia_km),
                     codigo_entrega: pedido.estado === 'en_camino' ? codigo : null,
+                    calificacion,
+                    se_puede_calificar: pedido.estado === 'entregado' && calificacion === null,
                     items: items.map((item) => ({
                         ...item,
                         precio_unit: Number(item.precio_unit),

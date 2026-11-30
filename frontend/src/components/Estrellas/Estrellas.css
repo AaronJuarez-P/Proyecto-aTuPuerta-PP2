@@ -1,0 +1,144 @@
+/* =========================================
+   ESTRELLAS: mostrar una calificación
+   ========================================= */
+
+.estrellas {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.estrellas-iconos {
+  display: inline-flex;
+  gap: 2px;
+}
+
+/* Cada estrella son dos: el contorno gris y, encima, la llena recortada al ancho que le toca.
+   Así un 4,6 llena 4 estrellas y el 60% de la quinta. */
+.estrella {
+  position: relative;
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  color: var(--disabled);
+}
+
+.estrella .lucide {
+  display: block;
+  max-width: none;
+}
+
+.estrella-llena {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  overflow: hidden;
+  color: var(--accent);
+}
+
+.estrellas-texto {
+  color: var(--muted);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.estrellas-texto strong {
+  color: var(--ink);
+}
+
+/* Un comercio o un repartidor sin calificaciones todavía */
+.estrellas-nuevo {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--brand-light);
+  color: var(--brand);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* =========================================
+   SELECTOR: elegir de 1 a 5 estrellas
+   ========================================= */
+
+.selector-estrellas {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.selector-estrellas legend {
+  margin-bottom: 6px;
+  padding: 0;
+  color: var(--ink);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.selector-estrellas-opciones {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.selector-estrellas label {
+  display: inline-flex;
+  position: relative;
+  padding: 2px;
+  color: var(--disabled);
+  cursor: pointer;
+  transition: transform 0.15s, color 0.15s;
+}
+
+.selector-estrellas label:hover {
+  transform: scale(1.12);
+}
+
+.selector-estrellas label.llena {
+  color: var(--accent);
+}
+
+/* El radio está oculto pero se puede enfocar: el aro de foco se le dibuja a la estrella. Su texto
+   ("3 estrellas") usa .texto-oculto, de Comunes.css. */
+.selector-estrellas input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.selector-estrellas input:focus-visible + .lucide {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+/* Mientras se envía, el fieldset entero queda deshabilitado */
+.selector-estrellas:disabled label {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.selector-estrellas-quitar {
+  margin-left: 10px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.85rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.selector-estrellas-quitar:hover {
+  color: var(--ink);
+}

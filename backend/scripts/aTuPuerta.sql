@@ -572,6 +572,75 @@ CREATE TABLE recuperaciones_contrasena (
 ) ENGINE=InnoDB;
 
 -- =====================================================================
+-- FAVORITOS (los comercios que cada cliente guardó con el corazón)
+-- Para una base que ya tiene datos está scripts/migraciones/20261129_favoritos.sql,
+-- que crea esta misma tabla sin borrar nada.
+--
+--   * Una fila por par (cliente, comercio): la clave primaria compuesta hace que
+--     guardar el mismo favorito dos veces no duplique nada, y es lo que vuelve
+--     idempotente a PUT /api/favoritos/:comercioId (INSERT IGNORE).
+--   * Las dos claves foráneas son ON DELETE CASCADE: si se elimina la cuenta de un
+--     cliente, o un comercio, sus favoritos se van con ellos. Un comercio dado de
+--     baja (activo = FALSE) NO borra la fila: solo deja de aparecer en la lista, y
+--     vuelve si lo reactivan.
+--   * idx_favoritos_comercio sirve a la clave foránea del comercio (la clave
+--     primaria ya cubre las búsquedas por cliente).
+-- =====================================================================
+CREATE TABLE favoritos (
+  cliente_id   INT NOT NULL,
+  comercio_id  INT NOT NULL,
+  created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (cliente_id, comercio_id),
+  KEY idx_favoritos_comercio (comercio_id),
+  CONSTRAINT fk_favoritos_cliente FOREIGN KEY (cliente_id)
+    REFERENCES clientes(id) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT fk_favoritos_comercio FOREIGN KEY (comercio_id)
+    REFERENCES comercios(id) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB;
+
+-- =====================================================================
+-- CALIFICACIONES (lo que el cliente opina de un pedido entregado)
+-- Para una base que ya tiene datos está scripts/migraciones/20261129_calificaciones.sql,
+-- que crea esta misma tabla sin borrar nada.
+--
+--   * De 1 a 5 estrellas al comercio (obligatoria), de 1 a 5 al repartidor (opcional)
+--     y un comentario de hasta 300 caracteres (opcional y público).
+--   * UNIQUE (pedido_id): una calificación por pedido. Es lo que frena el doble clic:
+--     dos envíos a la vez dan un INSERT y un ER_DUP_ENTRY (409), nunca dos filas. No se
+--     edita ni se borra.
+--   * comercio_id y repartidor_id se COPIAN del pedido al calificar, como una foto fija:
+--     así el promedio de un comercio o de un repartidor se suma sin pasar por pedidos.
+--     repartidor_id es ON DELETE SET NULL, igual que en pedidos: si se elimina al
+--     repartidor, la calificación del comercio no se pierde.
+--   * idx_calificaciones_comercio_fecha sirve a "las opiniones de un comercio, las más
+--     nuevas primero"; idx_calificaciones_repartidor, al promedio del repartidor.
+--   * La semilla no trae calificaciones: si las trajera, cambiarían el orden del catálogo
+--     y los promedios que verifica prueba-flujos.js.
+-- =====================================================================
+CREATE TABLE calificaciones (
+  id                  INT AUTO_INCREMENT PRIMARY KEY,
+  pedido_id           INT NOT NULL,
+  cliente_id          INT NOT NULL,
+  comercio_id         INT NOT NULL,
+  repartidor_id       INT NULL,
+  puntaje_comercio    TINYINT UNSIGNED NOT NULL,
+  puntaje_repartidor  TINYINT UNSIGNED NULL,
+  comentario          VARCHAR(300) NULL,
+  created_at          TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_calificaciones_pedido (pedido_id),
+  KEY idx_calificaciones_comercio_fecha (comercio_id, created_at),
+  KEY idx_calificaciones_repartidor (repartidor_id),
+  CONSTRAINT fk_calificaciones_pedido FOREIGN KEY (pedido_id)
+    REFERENCES pedidos(id) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT fk_calificaciones_cliente FOREIGN KEY (cliente_id)
+    REFERENCES clientes(id) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT fk_calificaciones_comercio FOREIGN KEY (comercio_id)
+    REFERENCES comercios(id) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT fk_calificaciones_repartidor FOREIGN KEY (repartidor_id)
+    REFERENCES repartidores(id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB;
+
+-- =====================================================================
 -- DATOS DE PRUEBA
 -- Contraseña en texto plano para TODOS los usuarios de prueba: Test1234!
 -- El valor almacenado es el hash bcrypt (costo 10) de esa contraseña, para que

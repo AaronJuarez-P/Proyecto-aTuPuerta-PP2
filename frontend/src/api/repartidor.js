@@ -44,6 +44,8 @@ export const obtenerRuta = (id, retirado) => pedir(`/pedido/ruta/${id}`, { query
 // -> { en_curso, entregas, resumen: { entregados, comisiones }, paginacion }
 export const listarMisEntregas = (filtros = {}) => pedir('/repartidor/entregas', { query: filtros })
 
+// -> { repartidor: { ..., calificacion: { promedio, cantidad } }, pedido_en_curso }. La calificación es
+// la que le pusieron los clientes a él (puntaje al repartidor).
 export const obtenerPerfilRepartidor = () => pedir('/repartidor/perfil')
 
 // Cualquier subconjunto de { tipo_vehiculo, patente, numero_licencia }

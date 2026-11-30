@@ -42,7 +42,7 @@
   
   .repartidor-page .repartidor-stats {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
     gap: 18px;
     margin-bottom: 50px;
   }
@@ -54,15 +54,25 @@
     background: var(--surface);
   }
   
-  .repartidor-page .repartidor-stat strong {
+  /* Hijo directo: el número de "Tu calificación" (components/Estrellas) también es un strong y no es grande */
+  .repartidor-page .repartidor-stat > strong {
     display: block;
     margin-bottom: 6px;
     font-size: 2rem;
   }
   
-  .repartidor-page .repartidor-stat span {
+  /* Hijo directo: las estrellas de "Tu calificación" también son spans y tienen sus colores */
+  .repartidor-page .repartidor-stat > span {
     color: var(--muted);
     font-size: 0.85rem;
+  }
+
+  /* Las estrellas ocupan el lugar del número grande de las otras tarjetas, a su misma altura */
+  .repartidor-page .repartidor-stat-estrellas {
+    display: flex;
+    align-items: center;
+    min-height: 3.2rem;
+    margin-bottom: 6px;
   }
   
   /* SECCIONES */

@@ -401,6 +401,57 @@
   color: var(--muted);
 }
 
+/* "¿Cómo te fue?": el pedido entregado pide la opinión del cliente */
+.pedido-page .pedido-calificar {
+  border-color: var(--accent);
+}
+
+.pedido-page .pedido-calificar > p {
+  margin: -10px 0 18px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+/* Lo que ya calificó: una fila por cosa calificada, el nombre a la izquierda y las estrellas a la derecha */
+.pedido-page .calificacion-fila {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+/* Hijo directo: las estrellas también son spans, y una por una no tienen que heredar esto */
+.pedido-page .calificacion-fila > span:first-child {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.pedido-page .calificacion-fila .estrella,
+.pedido-page .calificacion-fila .estrella .lucide {
+  width: 20px;
+  height: 20px;
+}
+
+.pedido-page .calificacion-comentario {
+  margin: 16px 0 0;
+  padding: 12px 16px;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 10px 10px 0;
+  background: var(--surface);
+  color: var(--ink-soft);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.pedido-page .pedido-calificacion .calificacion-fecha {
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
 .pedido-page .pedido-mas-acciones {
   display: flex;
   flex-direction: column;

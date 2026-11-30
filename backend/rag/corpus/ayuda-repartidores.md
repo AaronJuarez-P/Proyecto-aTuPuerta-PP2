@@ -45,3 +45,9 @@ Antes de tomar un pedido ves cuánta plata ganás con él ("💰 Ganás"), así 
 Como repartidor, en "Mis entregas" tenés arriba un resumen con las entregas hechas, lo ganado en comisiones y el pedido en curso, si tenés uno. Más abajo, la tabla "Mis entregas" muestra el historial de pedidos entregados, con la fecha, el comercio, el cliente, el recorrido y lo que ganaste en cada uno.
 
 Si hubo un problema con alguna entrega, el botón "Reclamar" de esa fila abre un reclamo sobre ese pedido.
+
+## ¿Dónde veo mi calificación?
+
+Como repartidor, tu calificación está en "Mis entregas", en el resumen de arriba: la tarjeta "Tu calificación" muestra las estrellas, el promedio y cuántas calificaciones tenés. Si todavía no tenés ninguna, dice "Nuevo".
+
+Los clientes te califican después de la entrega, de 1 a 5 estrellas, y es opcional: si un cliente solo califica al comercio, no te suma ni te resta nada. Las calificaciones no se pueden editar ni borrar. El comentario que deja un cliente se muestra en la página del comercio, no en tu panel.

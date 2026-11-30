@@ -1,18 +1,31 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { Clock, MapPin, Package, Plus, ShoppingCart } from 'lucide-react'
+import { listarCalificacionesDeComercio } from '../../api/calificaciones'
 import { listarProductosDeComercio, obtenerComercio } from '../../api/catalogo'
+import BotonFavorito from '../../components/BotonFavorito/BotonFavorito'
 import { Cargando, EstadoVacio, MensajeError, MiniaturaRubro, Paginacion } from '../../components/Comunes/Comunes'
+import { Estrellas } from '../../components/Estrellas/Estrellas'
 import { useAvisos } from '../../context/avisos'
 import { useCarrito } from '../../context/carrito'
 import { useSesion } from '../../context/sesion'
 import { useCarga } from '../../hooks/useCarga'
-import { formatearPrecio, plural } from '../../utils/formato'
+import { useFavoritos } from '../../hooks/useFavoritos'
+import { formatearFecha, formatearPrecio, plural } from '../../utils/formato'
 import { urlImagen } from '../../utils/imagenes'
 import './Comercio.css'
 
 const PRODUCTOS_POR_PAGINA = 24
 const POCAS_UNIDADES = 5
+
+// Las opiniones se muestran de a 5, y "Ver más" suma otras 5. El backend no devuelve más de 100.
+const OPINIONES_POR_VEZ = 5
+const OPINIONES_MAXIMAS = 100
+
+// Un comercio sin calificaciones. También es lo que se usa si el backend todavía no manda la
+// calificación (por ejemplo, uno que se dejó corriendo sin reiniciar después de actualizar): la
+// página se ve sin estrellas en vez de romperse.
+const SIN_CALIFICACIONES = { promedio: null, cantidad: 0 }
 
 export default function Comercio() {
   const { id } = useParams()
@@ -23,6 +36,7 @@ export default function Comercio() {
   const { usuario } = useSesion()
   const { carrito, cantidad: cantidadCarrito, agregar } = useCarrito()
   const avisar = useAvisos()
+  const favoritos = useFavoritos()
   const navigate = useNavigate()
   const ubicacion = useLocation()
   const [agregando, setAgregando] = useState(null)
@@ -86,6 +100,7 @@ export default function Comercio() {
   }
 
   const datosComercio = comercio.datos?.comercio
+  const calificacion = datosComercio?.calificacion ?? SIN_CALIFICACIONES
   const lista = productos.datos?.productos ?? []
 
   return (
@@ -106,7 +121,30 @@ export default function Comercio() {
 
             <div>
               <span className="comercio-category">{datosComercio.categoria}</span>
-              <h1>{datosComercio.nombre}</h1>
+
+              <div className="comercio-titulo">
+                <h1>{datosComercio.nombre}</h1>
+
+                {favoritos.habilitado && (
+                  <BotonFavorito
+                    activo={favoritos.esFavorito(datosComercio.id)}
+                    nombre={datosComercio.nombre}
+                    alAlternar={() => favoritos.alternar(datosComercio)}
+                  />
+                )}
+              </div>
+
+              {/* Con calificaciones, las estrellas llevan a las opiniones que están más abajo */}
+              {calificacion.cantidad > 0 ? (
+                <a className="comercio-calificacion" href="#opiniones">
+                  <Estrellas valor={calificacion.promedio} cantidad={calificacion.cantidad} />
+                </a>
+              ) : (
+                <div className="comercio-calificacion">
+                  <Estrellas valor={null} cantidad={0} />
+                </div>
+              )}
+
               <p><MapPin size={18} /> {datosComercio.direccion}</p>
               <p><Clock size={18} /> {datosComercio.horario_atencion}</p>
             </div>
@@ -215,6 +253,88 @@ export default function Comercio() {
           alCambiar={(nueva) => setParametros({ ...(categoria && { categoria }), ...(nueva > 1 && { pagina: String(nueva) }) })}
         />
       </section>
+
+      {datosComercio && <Opiniones comercioId={datosComercio.id} resumen={calificacion} />}
     </main>
+  )
+}
+
+// Lo que dicen los clientes de este comercio: las calificaciones que traen comentario, las
+// más nuevas primero, firmadas con "María G." (nunca el correo). Se piden de a 5: "Ver más"
+// vuelve a pedir la lista con 5 más en vez de ir juntando páginas.
+function Opiniones({ comercioId, resumen }) {
+  const { hash } = useLocation()
+  const seccion = useRef(null)
+  const [cantidadPedida, setCantidadPedida] = useState(OPINIONES_POR_VEZ)
+
+  const opiniones = useCarga(
+    () => listarCalificacionesDeComercio(comercioId, { pagina: 1, limite: cantidadPedida }),
+    [comercioId, cantidadPedida]
+  )
+
+  // "Ver opiniones" del panel del comercio llega con #opiniones. La sección recién existe
+  // cuando carga el comercio, así que el navegador no alcanza a llevar hasta ella solo.
+  const yaCargo = opiniones.datos !== null
+
+  useEffect(() => {
+    if (hash === '#opiniones' && yaCargo) {
+      seccion.current?.scrollIntoView()
+    }
+  }, [hash, yaCargo])
+
+  const lista = opiniones.datos?.calificaciones ?? []
+  const total = opiniones.datos?.paginacion?.total ?? 0
+  const hayMas = lista.length < total && cantidadPedida < OPINIONES_MAXIMAS
+
+  return (
+    <section className="opiniones-section" id="opiniones" aria-labelledby="titulo-opiniones" ref={seccion}>
+      <div className="opiniones-titulo">
+        <p className="eyebrow">OPINIONES</p>
+        <h2 id="titulo-opiniones">Lo que dicen los clientes</h2>
+        {resumen.cantidad > 0 && (
+          <Estrellas valor={resumen.promedio} cantidad={resumen.cantidad} className="opiniones-resumen" />
+        )}
+      </div>
+
+      <MensajeError error={opiniones.error} alReintentar={opiniones.recargar} />
+
+      {opiniones.cargando && !opiniones.datos ? (
+        <Cargando texto="Cargando las opiniones…" />
+      ) : lista.length === 0 && !opiniones.error ? (
+        <p className="opiniones-vacio">
+          {resumen.cantidad > 0
+            ? `${plural(resumen.cantidad, 'cliente calificó', 'clientes calificaron')} este comercio, pero todavía nadie dejó un comentario.`
+            : 'Todavía no tiene calificaciones. Cuando un cliente califique un pedido entregado, su opinión aparece acá.'}
+        </p>
+      ) : (
+        <div className="opiniones-lista">
+          {lista.map((opinion, indice) => (
+            <article className="opinion" key={`${opinion.created_at}-${indice}`}>
+              <div className="opinion-encabezado">
+                <Estrellas valor={opinion.puntaje} />
+                <span className="opinion-autor">{opinion.autor}</span>
+                <time className="opinion-fecha" dateTime={opinion.created_at}>
+                  {formatearFecha(opinion.created_at, { conHora: false })}
+                </time>
+              </div>
+              <p>{opinion.comentario}</p>
+            </article>
+          ))}
+        </div>
+      )}
+
+      {hayMas && (
+        <div className="opiniones-mas">
+          <button
+            type="button"
+            className="boton boton-secundario"
+            disabled={opiniones.cargando}
+            onClick={() => setCantidadPedida((actual) => actual + OPINIONES_POR_VEZ)}
+          >
+            Ver más opiniones
+          </button>
+        </div>
+      )}
+    </section>
   )
 }

@@ -79,12 +79,48 @@
     padding: 70px 24px;
   }
   
+  /* Hay dos filas: los rubros y, debajo, el orden y los filtros. La segunda lleva el aire de abajo. */
   .category-filters {
     display: flex;
+    align-items: center;
     gap: 10px;
-    margin-bottom: 60px;
+    margin-bottom: 14px;
     overflow-x: auto;
     padding-bottom: 8px;
+  }
+
+  .category-filters.category-filters-ultima {
+    margin-bottom: 60px;
+  }
+
+  /* "Ordenar por" y su selector, con la forma de un chip */
+  .category-filters .orden-catalogo {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 8px;
+    margin-right: 6px;
+  }
+
+  .category-filters .orden-catalogo label {
+    color: var(--muted);
+    font-size: 0.85rem;
+    font-weight: 600;
+  }
+
+  .category-filters .orden-catalogo select {
+    padding: 9px 14px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: white;
+    color: var(--ink-soft);
+    font-family: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .category-filters .orden-catalogo select:hover {
+    border-color: var(--brand);
   }
   
   .category-filters button {
@@ -137,6 +173,7 @@
   }
   
   .comercio-card {
+    position: relative;
     display: flex;
     flex-direction: column;
     min-height: 300px;
@@ -146,10 +183,25 @@
     border-radius: 14px;
     transition: transform 0.2s, box-shadow 0.2s;
   }
-  
+
   .comercio-card:hover {
     transform: translateY(-4px);
     box-shadow: 0 12px 30px rgba(0, 0, 0, 0.08);
+  }
+
+  /* El corazón de favoritos (components/BotonFavorito) va arriba a la derecha, sobre el logo */
+  .comercio-card .comercio-favorito {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 1;
+  }
+
+  /* Dos botones en un estado vacío: centrados y con aire entre ellos. El margen de arriba ya
+     lo pone el párrafo del estado vacío. */
+  .comercios-page .estado-vacio .acciones {
+    justify-content: center;
+    margin-top: 0;
   }
   
   .comercio-icon {
@@ -185,6 +237,12 @@
     font-size: 1.15rem;
   }
   
+  /* Las estrellas (components/Estrellas) van entre el nombre y la dirección, alineadas a la izquierda */
+  .comercio-info .comercio-estrellas {
+    align-self: flex-start;
+    margin-bottom: 10px;
+  }
+
   .comercio-info p {
     margin-bottom: 20px;
     color: var(--muted);

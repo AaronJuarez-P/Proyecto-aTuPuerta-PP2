@@ -1,0 +1,29 @@
+/* Redondo y blanco, con sombra: se ve igual sobre un logo claro que sobre una foto oscura */
+.boton-favorito {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: white;
+  color: var(--muted);
+  box-shadow: 0 2px 8px rgba(17, 24, 39, 0.14);
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, transform 0.15s;
+}
+
+.boton-favorito:hover {
+  border-color: var(--accent-strong);
+  color: var(--accent-strong);
+  transform: scale(1.06);
+}
+
+/* Guardado: el corazón va relleno (lo pinta el fill del ícono) y en el naranja fuerte de la marca */
+.boton-favorito.activo {
+  border-color: var(--accent-strong);
+  color: var(--accent-strong);
+}

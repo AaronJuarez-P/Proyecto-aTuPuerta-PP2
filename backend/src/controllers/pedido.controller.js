@@ -460,7 +460,8 @@ const entregaPedido = async (req, res) => {
 
         const { usuario_cliente, comercio } = await buscarDetallePedido(connection, pedidoId);
 
-        const mensajeCliente = `Tu pedido #${pedidoId} de ${comercio} fue entregado.`;
+        // El aviso invita a calificar: es el momento en que el cliente tiene el pedido en la mano
+        const mensajeCliente = `Tu pedido #${pedidoId} de ${comercio} fue entregado. Contanos cómo te fue: calificalo desde el detalle del pedido.`;
 
         await registrarNotificacion(connection, {
             usuarioId: usuario_cliente,

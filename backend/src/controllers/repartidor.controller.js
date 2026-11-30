@@ -7,6 +7,7 @@ const {
 } = require('../services/repartidor.service');
 const { registrarUbicacion } = require('../services/ubicacion.service');
 const { emitirUbicacionDePedido } = require('../services/tiemporeal.service');
+const { resumenRepartidor } = require('../services/calificacion.service');
 const { obtenerLatitudValida, obtenerLongitudValida, obtenerTextoValido, obtenerTextoQuery } = require('../utils/validacion');
 const { obtenerPaginacion } = require('../utils/paginacion');
 
@@ -235,11 +236,15 @@ const obtenerPerfilRepartidor = async (req, res) => {
         const repartidor = await buscarPerfilRepartidor(database, req.repartidorId);
         const pedidoEnCurso = await buscarPedidoEnCurso(database, req.repartidorId);
 
+        // calificacion: { promedio, cantidad }, sobre lo que los clientes le pusieron a el
+        // (puntaje_repartidor). No va en buscarPerfilRepartidor porque tambien lo usa PATCH.
+        const calificacion = await resumenRepartidor(database, req.repartidorId);
+
         return res.status(200).json({
             codigo: 200,
             estado: "exito",
             datos: {
-                repartidor,
+                repartidor: { ...repartidor, calificacion },
                 pedido_en_curso: pedidoEnCurso
             }
         });

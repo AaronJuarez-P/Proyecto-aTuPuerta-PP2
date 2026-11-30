@@ -44,15 +44,18 @@ src/
                   body puede ser un objeto (JSON) o un FormData (las imágenes)
     tiempoReal.js Socket.IO: seguir un pedido en vivo
   context/      sesión, carrito (contador del header), notificaciones (campanita) y avisos
-  hooks/        useCarga (pedir datos con estado de carga y error) y useFiltrosUrl
-                (filtros de los listados guardados en la URL)
+  hooks/        useCarga (pedir datos con estado de carga y error), useFiltrosUrl
+                (filtros de los listados guardados en la URL) y useFavoritos (los
+                comercios favoritos del cliente y el corazón para guardarlos)
   assets/       marca/: el isotipo en SVG, el pin y las líneas de velocidad sueltos (los
                 usa el CSS como máscara) y el logo original en PNG (solo de referencia, la
                 app no lo usa). ilustraciones/: la de la página 404
   components/   Header, Footer, Layout, Marca (isotipo y nombre), RutaProtegida,
                 MapaSeguimiento, FormularioReclamo, VerificarCorreo (el paso del código
                 al registrarse), SelectorImagen (elegir, cambiar o quitar el logo o una
-                foto) y Comunes (Cargando, MensajeError, EstadoVacio,
+                foto), BotonFavorito (el corazón de favoritos), Estrellas (las
+                estrellas de una calificación y el selector para elegirlas) y Comunes
+                (Cargando, MensajeError, EstadoVacio,
                 IlustracionVacia, MiniaturaRubro, IconoRubro, EstadoBadge, Paginacion,
                 Modal, Confirmacion)
   utils/        formato (precios y fechas), estados, roles, categorías, notificaciones,
@@ -81,10 +84,10 @@ oculta para los lectores de pantalla: un botón que solo tiene un ícono lleva `
 | Ruta | Pantalla | Quién |
 |---|---|---|
 | `/` | Landing | Todos |
-| `/comercios`, `/comercios/:id` | Catálogo con filtros y búsqueda de productos; comercio con sus productos | Todos |
+| `/comercios`, `/comercios/:id` | Catálogo con orden y filtros (`?categoria=`, `?buscar=`, `?orden=nombre`, `?calificacion_min=4` y, para clientes, `?favoritos=1`) y búsqueda de productos; comercio con sus productos y opiniones | Todos |
 | `/login`, `/registro`, `/registro/comercio`, `/registro/repartidor` | Login y registros | Todos |
 | `/carrito`, `/checkout` | Carrito y confirmación (un pedido por comercio) | Cliente |
-| `/pedidos`, `/pedidos/:id` | Historial y detalle: pago, seguimiento en vivo con mapa, código de entrega, repetir, reclamar | Cliente |
+| `/pedidos`, `/pedidos/:id` | Historial y detalle: pago, seguimiento en vivo con mapa, código de entrega, calificar, repetir, reclamar | Cliente |
 | `/perfil`, `/notificaciones` | Perfil, contraseña, baja de la cuenta y notificaciones | Cualquier sesión |
 | `/reclamos`, `/reclamos/:id` | Reclamos propios | Cliente, comercio y repartidor |
 | `/comercio`, `/comercio/ventas/:id`, `/comercio/productos` | Pedidos para preparar, ventas y gestión de productos | Comercio |
@@ -136,6 +139,58 @@ el socket: `urlImagen(nombre)` (`utils/imagenes.js`) arma la URL, o devuelve `nu
   mismo pedido (multipart), así el comercio o el producto nacen con ella. El perfil sube el
   logo apenas se elige. Al editar un producto, los datos y la foto van cada uno a su endpoint
   y solo si cambiaron: cambiar solo la foto no deja una edición de más en el historial.
+
+## Favoritos
+
+Los clientes pueden guardar comercios con un corazón. Es solo para ellos: sin sesión, o con otro
+rol, no aparece ni el corazón ni el chip.
+
+- **El corazón** es `BotonFavorito` (`activo`, `nombre`, `alAlternar`): un botón con el ícono
+  `Heart`, relleno si el comercio está guardado, con `aria-pressed` y un `aria-label` que dice qué
+  hace ("Guardar X en favoritos" o "Sacar X de favoritos"). Va arriba a la derecha de cada tarjeta
+  del catálogo y junto al nombre en la página del comercio; el lugar lo decide el CSS de cada página.
+- **`useFavoritos()`** devuelve `{ habilitado, esFavorito(id), alternar(comercio) }`. Trae los ids
+  (`GET /favoritos/ids`) solo si la sesión es de un cliente. `alternar` cambia el corazón al
+  instante y, si el backend falla, lo vuelve atrás y avisa. Ignora un segundo clic mientras el
+  primero sigue en camino, para que un `DELETE` no le gane de mano a su `PUT`.
+- **El chip "Favoritos"** va en la fila de filtros del catálogo, debajo de los rubros. Con el chip
+  activo (`?favoritos=1` en la URL, como el resto de los filtros) la grilla sale de `GET /favoritos`
+  con los mismos filtros; sacar un comercio desde ahí lo hace desaparecer. Si no hay ninguno, el
+  catálogo lo dice y, sin sesión de cliente, `?favoritos=1` invita a iniciar sesión.
+
+## Calificaciones
+
+El cliente califica un pedido entregado, y las estrellas se ven en todas partes donde aparece un
+comercio o un repartidor. Una calificación se manda una sola vez y no se edita.
+
+- **`Estrellas` (`valor`, `cantidad`)** muestra las cinco estrellas, con relleno fraccionario (un 4,6
+  llena 4 estrellas y el 60% de la quinta), el promedio y entre paréntesis cuántas calificaciones
+  tiene. Lleva un `aria-label` como "4,6 de 5 estrellas (23 calificaciones)" y las estrellas en sí son
+  decorativas. Con `cantidad` 0 (o sin valor) dice "Nuevo", y sin `cantidad` es una calificación suelta
+  (las del detalle de un pedido o de una opinión), sin número.
+- **`SelectorEstrellas` (`valor`, `alCambiar`, `leyenda`)** sirve para elegir de 1 a 5. Son cinco
+  radios de verdad, ocultos, con el ícono `Star`, así que se usa con el teclado (Tab para entrar, las
+  flechas para cambiar). Con `alLimpiar` aparece "Quitar", para lo que es opcional: un radio no se
+  puede destildar.
+- **Calificar** se hace en el detalle del pedido (`Pedido.jsx`): si `se_puede_calificar`, la tarjeta
+  "¿Cómo te fue?" pide "Al comercio" (obligatoria) y "Al repartidor" (opcional), con un comentario de
+  hasta 300 caracteres. Cuando se envía, el detalle se recarga y la tarjeta pasa a mostrar lo que se
+  mandó. En "Mis pedidos", "Calificalo" lleva al detalle de los entregados que todavía no tienen una.
+- **Dónde se ven.** Las estrellas del comercio, en cada tarjeta del catálogo y debajo del nombre en su
+  página, donde abajo está "Lo que dicen los clientes": las opiniones con comentario, de a 5 y con "Ver
+  más", firmadas "María G.". El panel del comercio tiene la tarjeta "Tu calificación" con "Ver opiniones"
+  (que lleva a esa sección con `#opiniones`), y el del repartidor, "Tu calificación" en el resumen.
+- **Ordenar y filtrar el catálogo** (`Comercios.jsx`). Debajo de los rubros hay una segunda fila: el
+  selector "Ordenar por" (`Recomendados`, el de por defecto, o `Nombre (A-Z)`), el chip "4 o más" (con
+  una estrella, y "estrellas" solo para el lector de pantalla) y, para clientes, el chip "Favoritos".
+  Todo vive en la URL (`?orden=nombre&calificacion_min=4&favoritos=1`), así que el botón "atrás"
+  recupera el filtro anterior; el orden por defecto no se escribe. Si un filtro deja la lista vacía, el
+  mensaje ofrece "Sacar los filtros", que saca los filtros pero respeta el orden elegido. El corte
+  de "4 o más" lo compara el backend con el promedio de verdad, sin redondear (3,96 se ve como 4,0 y
+  no pasa), y "Recomendados" ordena por un promedio ajustado: ver `backend/readme.md`.
+- **Los selectores del CSS** de cada página que hablan de `span`, `strong` o `p` tienen que ser de hijo
+  directo (`> span`) cuando conviven con `Estrellas`: sus estrellas y su número son `span` y `strong`, y
+  una regla de descendiente los pintaría como el texto de la página.
 
 ## Sesión
 

@@ -8,11 +8,13 @@ import {
   listarPedidosDisponibles,
   marcarRetiro,
   obtenerDisponibilidad,
+  obtenerPerfilRepartidor,
   obtenerRuta,
   tomarPedido,
 } from '../../api/repartidor'
 import { seguirPedidoEnVivo } from '../../api/tiempoReal'
 import { Cargando, EstadoBadge, EstadoVacio, MensajeError, Modal, Paginacion } from '../../components/Comunes/Comunes'
+import { Estrellas } from '../../components/Estrellas/Estrellas'
 import FormularioReclamo from '../../components/FormularioReclamo/FormularioReclamo'
 import MapaSeguimiento from '../../components/MapaSeguimiento/MapaSeguimiento'
 import { useAvisos } from '../../context/avisos'
@@ -66,6 +68,11 @@ export default function RepartidorAdmin() {
   const [cambiandoServicio, setCambiandoServicio] = useState(false)
 
   const disponibilidad = useCarga(() => obtenerDisponibilidad(), [])
+
+  // Lo que le pusieron los clientes (solo el puntaje al repartidor): sale del perfil. Si no
+  // se puede cargar, la tarjeta simplemente no aparece: no es lo que viene a hacer a este panel.
+  const perfil = useCarga(() => obtenerPerfilRepartidor(), [])
+  const calificacion = perfil.datos?.repartidor?.calificacion
 
   // Trae el pedido en curso y el resumen en cualquier página del historial
   const entregas = useCarga(() => listarMisEntregas({ estado: 'entregado', pagina, limite: 8 }), [pagina])
@@ -137,6 +144,14 @@ export default function RepartidorAdmin() {
               <strong>{enCurso ? `#${enCurso.id}` : 'Ninguno'}</strong>
               <span>Pedido en curso</span>
             </div>
+            {calificacion && (
+              <div className="repartidor-stat">
+                <div className="repartidor-stat-estrellas">
+                  <Estrellas valor={calificacion.promedio} cantidad={calificacion.cantidad} />
+                </div>
+                <span>Tu calificación</span>
+              </div>
+            )}
           </section>
         )}
 

@@ -1,5 +1,5 @@
 import { Link, useSearchParams } from 'react-router'
-import { MapPin, Package } from 'lucide-react'
+import { MapPin, Package, Star } from 'lucide-react'
 import { listarMisPedidos } from '../../api/pedidos'
 import { Cargando, EstadoBadge, EstadoVacio, MensajeError, Paginacion } from '../../components/Comunes/Comunes'
 import { useCarga } from '../../hooks/useCarga'
@@ -111,9 +111,18 @@ export default function Pedidos() {
                       Pagar
                     </Link>
                   ) : (
-                    <Link to={`/pedidos/${pedido.id}`} className="pedido-detail-button">
-                      {pedido.estado === 'en_camino' ? 'Seguir en vivo' : 'Ver detalle'}
-                    </Link>
+                    <div className="pedido-bottom-acciones">
+                      {/* La tarjeta para calificar está en el detalle del pedido */}
+                      {pedido.estado === 'entregado' && !pedido.calificado && (
+                        <Link to={`/pedidos/${pedido.id}`} className="boton boton-acento boton-chico">
+                          <Star size={14} /> Calificalo
+                        </Link>
+                      )}
+
+                      <Link to={`/pedidos/${pedido.id}`} className="pedido-detail-button">
+                        {pedido.estado === 'en_camino' ? 'Seguir en vivo' : 'Ver detalle'}
+                      </Link>
+                    </div>
                   )}
                 </div>
               </article>

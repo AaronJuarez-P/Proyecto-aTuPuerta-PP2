@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { Check, Motorbike, Package, ReceiptText, ShoppingBasket } from 'lucide-react'
-import { listarVentas, marcarPreparado, obtenerVenta } from '../../api/comercio'
+import { listarVentas, marcarPreparado, obtenerPerfilComercio, obtenerVenta } from '../../api/comercio'
 import { Cargando, EstadoBadge, EstadoVacio, MensajeError, Paginacion } from '../../components/Comunes/Comunes'
+import { Estrellas } from '../../components/Estrellas/Estrellas'
 import { useAvisos } from '../../context/avisos'
 import { useSesion } from '../../context/sesion'
 import { useCarga } from '../../hooks/useCarga'
@@ -38,6 +39,11 @@ export default function ComercioAdmin() {
 
   const { recargar: recargarBandeja } = bandeja
 
+  // El promedio y cuántas calificaciones le dejaron los clientes: sale del perfil del comercio.
+  // Si no se puede cargar, la tarjeta no aparece: no es lo que viene a hacer a este panel.
+  const perfil = useCarga(() => obtenerPerfilComercio(), [])
+  const comercio = perfil.datos?.comercio
+
   useEffect(() => {
     const intervalo = setInterval(recargarBandeja, ACTUALIZAR_CADA_MS)
     return () => clearInterval(intervalo)
@@ -65,6 +71,20 @@ export default function ComercioAdmin() {
             </Link>
           </div>
         </div>
+
+        {comercio?.calificacion && (
+          <section className="comercio-calificacion-card" aria-label="Tu calificación">
+            <div className="comercio-calificacion-info">
+              <span className="comercio-calificacion-etiqueta">Tu calificación</span>
+              <Estrellas valor={comercio.calificacion.promedio} cantidad={comercio.calificacion.cantidad} />
+            </div>
+
+            {/* Las opiniones con comentario están en la página pública del comercio */}
+            <Link className="boton boton-secundario boton-chico" to={`/comercios/${comercio.id}#opiniones`}>
+              Ver opiniones
+            </Link>
+          </section>
+        )}
 
         <div className="pestanas" role="tablist" aria-label="Secciones del panel">
           {PESTANAS.map(({ clave, texto }) => (

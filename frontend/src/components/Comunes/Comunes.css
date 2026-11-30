@@ -753,6 +753,22 @@
 }
 
 /* =========================================
+   SOLO PARA LECTORES DE PANTALLA
+   ========================================= */
+
+/* No se ve, pero se lee: completa un texto corto con lo que el ojo ya entiende por el contexto
+   ("4 o más" + " estrellas") sin cambiar cómo se ve la pantalla */
+.texto-oculto {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* =========================================
    RESPONSIVE
    ========================================= */
 

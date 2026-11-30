@@ -46,7 +46,32 @@
     line-height: 1.05;
     color: var(--ink);
   }
-  
+
+  /* El nombre y el corazón de favoritos (components/BotonFavorito), en una línea. El margen
+     del h1 pasa al contenedor para que el corazón quede centrado con el nombre. */
+  .comercio-header .comercio-titulo {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin: 8px 0 12px;
+  }
+
+  .comercio-header .comercio-titulo h1 {
+    margin: 0;
+  }
+
+  /* Las estrellas (components/Estrellas) debajo del nombre */
+  .comercio-header .comercio-calificacion {
+    display: inline-block;
+    margin-bottom: 6px;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .comercio-header a.comercio-calificacion:hover .estrellas-texto {
+    text-decoration: underline;
+  }
+
   .comercio-header p:not(.eyebrow) {
     color: var(--muted);
     font-size: 1.05rem;
@@ -180,6 +205,86 @@
     margin-top: 4px;
   }
   
+  /* Opiniones: lo que dicen los clientes, debajo de los productos */
+  .opiniones-section {
+    width: min(1100px, 100%);
+    margin: 0 auto;
+    padding: 0 24px 80px;
+  }
+
+  .opiniones-titulo {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    justify-content: space-between;
+    gap: 6px 20px;
+    margin-bottom: 26px;
+  }
+
+  .opiniones-titulo .eyebrow {
+    flex-basis: 100%;
+    margin-bottom: 0;
+  }
+
+  .opiniones-titulo h2 {
+    font-family: var(--display);
+    font-size: 2rem;
+    color: var(--ink);
+  }
+
+  .opiniones-lista {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .opinion {
+    padding: 20px;
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+  }
+
+  .opinion-encabezado {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    margin-bottom: 10px;
+  }
+
+  .opinion-autor {
+    color: var(--ink);
+    font-weight: 700;
+  }
+
+  .opinion-fecha {
+    margin-left: auto;
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+
+  .opinion p {
+    color: var(--ink-soft);
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+
+  .opiniones-vacio {
+    padding: 28px 24px;
+    border: 1px dashed var(--border);
+    border-radius: 14px;
+    background: white;
+    color: var(--muted);
+    text-align: center;
+  }
+
+  .opiniones-mas {
+    display: flex;
+    justify-content: center;
+    margin-top: 22px;
+  }
+
   .comercio-not-found {
     min-height: 70vh;
     display: flex;
@@ -208,6 +313,10 @@
   @media (max-width: 800px) {
     .productos-grid {
       grid-template-columns: repeat(2, 1fr);
+    }
+
+    .opiniones-lista {
+      grid-template-columns: 1fr;
     }
   }
   

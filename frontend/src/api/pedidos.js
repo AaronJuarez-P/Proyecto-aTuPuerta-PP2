@@ -3,10 +3,11 @@ import { pedir } from './cliente'
 // Lado cliente de los pedidos: historial (CU09), detalle, pago (CU07), cancelación,
 // repetición (CU10) y seguimiento (CU08)
 
-// { estado, desde, hasta, pagina, limite } -> { pedidos, paginacion }
+// { estado, desde, hasta, pagina, limite } -> { pedidos, paginacion }. Cada pedido trae calificado.
 export const listarMisPedidos = (filtros = {}) => pedir('/pedidos', { query: filtros })
 
-// -> { pedido: { ..., items, pago, codigo_entrega (solo en_camino), repartidor, ... } }
+// -> { pedido: { ..., items, pago, codigo_entrega (solo en_camino), repartidor, calificacion (null si
+//      no lo calificó), se_puede_calificar (entregado y sin calificar), ... } }
 export const obtenerMiPedido = (id) => pedir(`/pedidos/${id}`)
 
 // Solo en pago_espera: después de pagar la vía es un reclamo
