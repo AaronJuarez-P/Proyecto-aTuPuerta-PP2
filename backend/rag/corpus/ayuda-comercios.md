@@ -32,7 +32,7 @@ La baja no lo borra: el producto sigue en tu lista como "Dado de baja", y cuando
 
 Como comercio, un pedido te llega recién cuando el cliente lo paga: los pedidos que esperan el pago no los ves. Cuando se acredita el pago, recibís una notificación y el pedido aparece en "Pedidos y ventas", pestaña "Para preparar", con sus productos y el cliente. Los más viejos aparecen primero y la lista se actualiza sola.
 
-Cuando lo terminás, tocá "✓ Está listo para retirar": pasa a "Listo para retirar" y los repartidores ven que ya pueden ir a buscarlo. Un repartidor también puede tomarlo mientras todavía lo estás preparando: en ese caso sale de "Para preparar" y aparece en la pestaña "En curso", con el nombre del repartidor.
+Cuando lo terminás, tocá "✓ Está listo para retirar": pasa a "Listo para retirar" y los repartidores ven que ya pueden ir a buscarlo. Un repartidor también puede tomarlo mientras todavía lo estás preparando: en ese caso sale de "Para preparar" y aparece en la pestaña "En curso", con el nombre del repartidor. Ojo: el cliente puede cancelar un pedido durante los primeros minutos de preparación, mientras ningún repartidor lo tome y todavía no lo marcaste listo; si pasa, te llega una notificación "no lo prepares", el pedido sale de tu lista y los productos vuelven a tu stock.
 
 ## ¿Dónde veo mis ventas?
 
@@ -42,9 +42,9 @@ Para la app, una venta es un pedido pagado: los que todavía esperan el pago no 
 
 ## ¿Cómo cambio el horario de atención o los datos de mi comercio?
 
-Como comercio, entrá a tu perfil (tu nombre, en la barra de arriba) y buscá la sección "Mi comercio". Ahí podés cambiar el nombre del comercio, el rubro, la dirección del local y el horario de atención, y guardar con "Guardar cambios". Si cambiás la dirección, el local se vuelve a ubicar en el mapa.
+Como comercio, entrá a tu perfil (tu nombre, en la barra de arriba). Ahí hay dos secciones. En "Mi comercio" podés cambiar el nombre del comercio, el rubro, la dirección del local y el horario de atención en texto, y guardar con "Guardar cambios"; si cambiás la dirección, el local se vuelve a ubicar en el mapa. Y más abajo está "Horario de atención", donde cargás las franjas en las que atendés.
 
-El horario de atención es el de tu comercio, y los clientes lo ven en la página del comercio. El CUIL o CUIT no se cambia, porque es con lo que entrás como comercio.
+El texto de "Mi comercio" (por ejemplo, "Lun a Vie 09:00-19:00") es el que leen los clientes en la página del comercio; en cambio, las franjas de "Horario de atención" son las que deciden si te pueden pedir. Hay un renglón por día, que puede estar "Cerrado" o tener una o dos franjas (dos sirven para el horario cortado de la siesta), con "Agregar franja" y "Guardar horario". Arriba ves cómo estás ahora, por ejemplo "Ahora: Abierto · cierra a las 20:00", con la hora de Argentina. Para cerrar a la medianoche, poné 00:00; una franja no cruza la medianoche, así que si atendés hasta más tarde, cargala en dos partes: hasta las 00:00 y desde las 00:00 del día siguiente. Fuera de horario los clientes pueden ver tu comercio y dejar productos en el carrito, pero no confirmar el pedido hasta que abras, y en el listado aparecés al final con la etiqueta "Cerrado". Si no cargás ninguna franja, no aparece ningún cartel y te pueden pedir a cualquier hora. Un pedido que ya estaba confirmado sigue su curso aunque cierres. El CUIL o CUIT no se cambia, porque es con lo que entrás como comercio.
 
 ## ¿Cómo cambio el logo de mi comercio o la foto de un producto?
 

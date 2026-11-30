@@ -74,6 +74,14 @@ además pide un `npm install` en `backend/`, porque suma `multer`. Los logos y l
 suben los comercios quedan en `backend/uploads/`, que no se sube al repo: cada uno tiene las
 suyas, como pasa con los datos de la base. Si reimportás la base, podés vaciar esa carpeta.
 
+Las del 29/11 (`20261129_*.sql`) se importan todas, una vez cada una, y el orden da igual: medios de
+pago y envío, favoritos, calificaciones, propina, cancelación en los primeros minutos y horarios
+de atención. Las de favoritos, calificaciones y horarios se pueden repetir (`CREATE TABLE IF NOT
+EXISTS`); las de medios de pago, propina y cancelación agregan una columna y fallan si se corren dos
+veces. Sin ellas, esas funciones dan `500`. Después hay que reiniciar el backend, que no recarga
+solo. Las variables nuevas del `.env` son opcionales y valen lo mismo si faltan: `CANCELACION_MINUTOS`
+(5) y `ZONA_HORARIA` (`America/Argentina/Buenos_Aires`).
+
 ### Cuentas de prueba
 
 La semilla trae cuentas de cada rol, todas con la contraseña `Test1234!`. En el login del

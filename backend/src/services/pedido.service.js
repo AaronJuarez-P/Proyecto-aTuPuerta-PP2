@@ -55,6 +55,21 @@ const ESTADOS_PARA_REPARTIR = ['en_preparacion', 'preparado'];
 // credito); efectivo se paga al recibir el pedido.
 const METODOS_PAGO = ['mercadopago', 'tarjeta_credito', 'efectivo'];
 
+// Cuantos minutos tiene el cliente para cancelar un pedido desde que entra a preparacion
+// (29/11), si ninguna repartidora lo tomo y el comercio no lo marco listo. Sale de
+// CANCELACION_MINUTOS y tiene que ser un entero mayor que 0: si falta o no sirve, vale 5.
+// Cada pedido guarda su plazo en pedidos.cancelable_hasta al entrar a preparacion, asi que
+// cambiar esta variable no toca los que ya tienen su ventana.
+const MINUTOS_POR_DEFECTO_PARA_CANCELAR = 5;
+
+const leerMinutosParaCancelar = (valor) => {
+    const minutos = Number(valor);
+
+    return Number.isInteger(minutos) && minutos > 0 ? minutos : MINUTOS_POR_DEFECTO_PARA_CANCELAR;
+};
+
+const MINUTOS_PARA_CANCELAR = leerMinutosParaCancelar(process.env.CANCELACION_MINUTOS);
+
 const esTransicionValida = (estadoActual, nuevoEstado) =>
     (TRANSICIONES_PEDIDO[estadoActual] || []).includes(nuevoEstado);
 
@@ -98,6 +113,18 @@ const cambiarEstadoPedido = async (conexion, { pedidoId, nuevoEstado, usuarioId 
         `UPDATE pedidos SET estado = ? WHERE id = ? AND estado = ?`,
         [nuevoEstado, pedidoId, estadoActual]
     );
+
+    // La ventana para que el cliente cancele se abre aca, al entrar a preparacion, y no en quienes
+    // llaman: es la accion de entrada al estado, y por ahi pasan el pago aprobado
+    // (pago.controller.js) y la confirmacion en efectivo (carrito.controller.js). NOW() es el de
+    // la base, el mismo con el que despues se compara (ver cancelarMiPedido): no depende del
+    // reloj ni de la zona horaria del backend. Va en la misma transaccion que el cambio de estado.
+    if (nuevoEstado === 'en_preparacion') {
+        await conexion.query(
+            `UPDATE pedidos SET cancelable_hasta = NOW() + INTERVAL ? MINUTE WHERE id = ?`,
+            [MINUTOS_PARA_CANCELAR, pedidoId]
+        );
+    }
 
     const transicion = `${estadoActual} -> ${nuevoEstado}`;
 
@@ -405,6 +432,54 @@ const calcularComision = (distanciaKm) => {
 // pedidos.costo_envio al confirmar el carrito, como una foto fija igual que la comision.
 const calcularCostoEnvio = (distanciaKm) => Math.round(calcularComision(distanciaKm));
 
+// ---------------------------------------------------------------------------
+// Propina (29/11)
+//
+// La elige el cliente en el checkout y se le suma a CADA pedido de la compra, porque cada
+// pedido lo lleva un repartidor distinto. Va entera al repartidor. Se guarda en
+// pedidos.propina como una foto fija, igual que costo_envio, y pedidos.total sigue siendo
+// solo los productos (lo usan las ventas del comercio y las estadisticas).
+// ---------------------------------------------------------------------------
+
+// El tope por pedido, en pesos. El front ofrece cuatro opciones (sin propina, $300, $500 y
+// $1.000), pero el backend acepta cualquier entero del rango: el tope esta para que un cero
+// de mas o un request armado a mano no cobre una propina absurda.
+const PROPINA_MAXIMA = 10000;
+
+// Valida la propina que mando el cliente. Devuelve el monto (0 si no mando nada) o null si no
+// sirve. Solo vale un entero de tipo number: "500" (texto), 1.5, null y los booleanos dan null a
+// proposito. Una propina de la que no se esta seguro es plata cobrada de mas, asi que es mejor
+// pedirle al cliente que la corrija a adivinar que quiso decir.
+const validarPropina = (valor) => {
+    if (valor === undefined) {
+        return 0;
+    }
+
+    if (typeof valor !== 'number' || !Number.isInteger(valor) || valor < 0 || valor > PROPINA_MAXIMA) {
+        return null;
+    }
+
+    return valor;
+};
+
+// La expresion SQL de lo que se le cobra al cliente: los productos, el envio y la propina. Esta
+// en un solo lugar porque la usan nueve consultas (pagos, pedidos del cliente, del repartidor y de
+// supervision): si una se olvidaba de sumar la propina, mostraba o cobraba un monto distinto al de
+// las demas. La suma la hace la base, y con DECIMAL no hay error de coma.
+//
+// alias es el de la tabla pedidos en esa consulta ('pe', 'p') o nada si va sin alias. Se
+// interpola en el SQL, asi que tiene que ser un literal del codigo y nunca algo del request: por
+// las dudas se rechaza todo lo que no sea un identificador simple.
+const totalAPagarSql = (alias = null) => {
+    if (alias !== null && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(alias)) {
+        throw new Error(`Alias de tabla invalido: ${alias}`);
+    }
+
+    const prefijo = alias === null ? '' : `${alias}.`;
+
+    return `(${prefijo}total + ${prefijo}costo_envio + ${prefijo}propina)`;
+};
+
 module.exports = {
     ESTADOS_PEDIDO,
     TRANSICIONES_PEDIDO,
@@ -424,5 +499,10 @@ module.exports = {
     registrarCobroEfectivo,
     anularCobroEfectivo,
     calcularComision,
-    calcularCostoEnvio
+    calcularCostoEnvio,
+    PROPINA_MAXIMA,
+    validarPropina,
+    totalAPagarSql,
+    MINUTOS_PARA_CANCELAR,
+    leerMinutosParaCancelar
 };

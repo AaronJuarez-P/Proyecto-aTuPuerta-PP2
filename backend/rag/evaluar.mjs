@@ -26,7 +26,7 @@ const ESTAN = [
   { pregunta: "¿puedo repartir en bici o necesito moto?", seccion: "## ¿Qué vehículos puedo usar para repartir?", clave: "podés registrarte con moto, bicicleta, auto u otro vehículo" },
   { pregunta: "no me aparece ningún pedido para llevar, ¿qué tengo que hacer?", seccion: "## ¿Cómo me pongo en servicio para recibir pedidos?", clave: "Solo en servicio ves la lista de pedidos disponibles" },
   { pregunta: "ya pasé por el local a buscar el pedido, ¿y ahora qué toco?", seccion: "## ¿Qué hago cuando retiro el pedido del comercio?", clave: "Ya retiré el pedido del comercio" },
-  { pregunta: "me equivoqué con un pedido, ¿lo puedo anular?", seccion: "## ¿Puedo cancelar un pedido?", clave: "podés cancelar un pedido solo mientras está en" },
+  { pregunta: "me equivoqué con un pedido, ¿lo puedo anular?", seccion: "## ¿Puedo cancelar un pedido?", clave: "podés cancelar un pedido en dos momentos" },
   { pregunta: "mandé una queja hace dos días, ¿cuándo me responden?", seccion: "## ¿Qué pasa con mi reclamo después de enviarlo?", clave: "Cuando un administrador de ATuPuerta lo toma" },
   { pregunta: "cambié de número de celular, ¿dónde lo actualizo?", seccion: "## ¿Cómo cambio mi contraseña o mis datos?", clave: "podés cambiar tu nombre y tu teléfono" },
   { pregunta: "la app me echó y me pide entrar de nuevo, ¿por qué?", seccion: "## ¿Por qué se me cerró la sesión?", clave: "Cada cuenta de ATuPuerta tiene una sola sesión abierta a la vez" },

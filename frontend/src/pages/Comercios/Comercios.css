@@ -80,7 +80,11 @@
   }
   
   /* Hay dos filas: los rubros y, debajo, el orden y los filtros. La segunda lleva el aire de abajo. */
+  /* relative: el texto solo para lectores de pantalla (.texto-oculto) es absoluto, y sin esto su
+     lugar lo decide la página y no esta fila. Con varios chips la fila se pasa del ancho, hace
+     scroll por dentro, y ese texto le agregaba scroll horizontal a toda la página. */
   .category-filters {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 10px;
@@ -241,6 +245,30 @@
   .comercio-info .comercio-estrellas {
     align-self: flex-start;
     margin-bottom: 10px;
+  }
+
+  /* La etiqueta de horario, solo en los comercios que cargaron uno: verde si están abiertos
+     ("Abierto · cierra a las 20:00") y gris si no ("Cerrado · Abre mañana a las 09:00") */
+  .comercio-info .comercio-estado-horario {
+    align-self: flex-start;
+    margin-bottom: 10px;
+    padding: 4px 10px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    line-height: 1.3;
+  }
+
+  .comercio-info .comercio-estado-horario.abierto {
+    background: var(--brand-light);
+    color: var(--brand);
+  }
+
+  .comercio-info .comercio-estado-horario.cerrado {
+    border-color: var(--border);
+    background: var(--surface);
+    color: var(--muted);
   }
 
   .comercio-info p {

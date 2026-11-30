@@ -184,13 +184,20 @@ CREATE TABLE pedidos (
 -- costo_envio es lo que paga el cliente por el viaje, y metodo_pago cómo eligió
 -- pagar en el checkout. costo_envio también es una foto fija del momento de
 -- confirmar. pedidos.total sigue siendo solo los productos (lo usan las ventas del
--- comercio y las estadísticas): lo que paga el cliente es total + costo_envio.
+-- comercio y las estadísticas): lo que paga el cliente es total + costo_envio + propina.
 -- Los pedidos de antes del 29/11 no pagaron envío, así que valen 0.
+--
+-- propina es lo que el cliente le deja al repartidor en el checkout: un entero de
+-- pesos, de 0 a 10000, que se le suma a cada pedido de la compra (cada uno lo lleva
+-- un repartidor distinto). Va ENTERA al repartidor: no es del comercio ni de la
+-- plataforma. Es una foto fija del momento de confirmar, igual que costo_envio, y
+-- vale 0 en los pedidos de antes y en los que se confirmaron sin elegirla.
 ALTER TABLE pedidos
   ADD COLUMN distancia_km     DECIMAL(4,1) NOT NULL,
   ADD COLUMN tiempo_estimado  INT NOT NULL COMMENT 'minutos',
   ADD COLUMN comision         DECIMAL(10,2) NOT NULL,
   ADD COLUMN costo_envio      DECIMAL(10,2) NOT NULL DEFAULT 0,
+  ADD COLUMN propina          DECIMAL(10,2) NOT NULL DEFAULT 0 AFTER costo_envio,
   ADD COLUMN metodo_pago      ENUM('mercadopago','tarjeta_credito','efectivo')
                                 NOT NULL DEFAULT 'mercadopago';
 
@@ -461,6 +468,18 @@ CREATE TABLE notificaciones_leidas (
 ALTER TABLE pedidos
   ADD COLUMN motivo_cancelacion VARCHAR(255) NULL AFTER estado;
 
+-- Hasta cuándo puede el cliente cancelar un pedido que ya está en preparación
+-- (PATCH /api/pedidos/:id/cancelar). Lo escribe cambiarEstadoPedido cuando el pedido
+-- entra a 'en_preparacion' (NOW() + CANCELACION_MINUTOS, 5 por defecto): por ahí pasan
+-- el pago aprobado y la confirmación en efectivo. Es una foto fija de ese momento.
+-- NULL = el pedido no tiene ventana para cancelarse: es el caso de los pedidos de antes
+-- de esta columna (la semilla incluida) y de los que nunca entraron en preparación.
+-- Es DATETIME y no TIMESTAMP, y se compara siempre con NOW() dentro del SQL, por la
+-- misma razón que en registros_pendientes: así no depende del reloj ni de la zona
+-- horaria de quien corre el backend.
+ALTER TABLE pedidos
+  ADD COLUMN cancelable_hasta DATETIME NULL AFTER motivo_cancelacion;
+
 -- Semanas 7 y 13. accion solo dice INSERT / UPDATE / DELETE, y para la
 -- trazabilidad eso no alcanza: "UPDATE a las 10:15" no dice si el pedido pasó
 -- a en_camino o si lo canceló un administrador. detalle guarda la transición
@@ -638,6 +657,41 @@ CREATE TABLE calificaciones (
     REFERENCES comercios(id) ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT fk_calificaciones_repartidor FOREIGN KEY (repartidor_id)
     REFERENCES repartidores(id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB;
+
+-- =====================================================================
+-- HORARIOS_COMERCIO (las franjas en las que un comercio atiende)
+-- Para una base que ya tiene datos está scripts/migraciones/20261129_horarios.sql,
+-- que crea esta misma tabla sin borrar nada.
+--
+--   * Una fila es una franja: un día de la semana (1 = lunes ... 7 = domingo) y de
+--     qué hora a qué hora atiende. Un comercio puede tener hasta dos por día, para el
+--     horario cortado de la siesta (lo valida el backend, en validarFranjas).
+--   * cierra puede ser 24:00:00 (TIME lo admite) para decir "hasta la medianoche". Las
+--     franjas no cruzan la medianoche: "de 20 a 2" se carga como 20:00-24:00 y
+--     00:00-02:00 del día siguiente. Abre incluido, cierra excluido: de 09:00 a 13:00
+--     está abierto a las 09:00:00 y cerrado a las 13:00:00.
+--   * Un comercio SIN franjas queda como antes: sin cartel de abierto o cerrado, y se le
+--     puede pedir siempre. Esta tabla no reemplaza a comercios.horario_atencion: ese
+--     texto libre sigue siendo lo que lee el cliente, y las franjas son lo que decide si
+--     le pueden pedir.
+--   * El día y la hora de "ahora" NO salen de NOW() de la base ni de la zona horaria de
+--     quien corra el backend: el backend los calcula en la zona de ZONA_HORARIA (por
+--     defecto, la de Argentina) y se los pasa a las consultas.
+--   * ON DELETE CASCADE: si se elimina el comercio, sus franjas se van con él.
+--   * La semilla no trae franjas: si las trajera, prueba-flujos.js fallaría de noche o
+--     un domingo, porque la librería estaría cerrada justo cuando la prueba confirma un
+--     pedido.
+-- =====================================================================
+CREATE TABLE horarios_comercio (
+  id           INT AUTO_INCREMENT PRIMARY KEY,
+  comercio_id  INT NOT NULL,
+  dia_semana   TINYINT UNSIGNED NOT NULL COMMENT '1 = lunes ... 7 = domingo',
+  abre         TIME NOT NULL,
+  cierra       TIME NOT NULL COMMENT 'puede ser 24:00:00',
+  KEY idx_horarios_comercio_dia (comercio_id, dia_semana),
+  CONSTRAINT fk_horarios_comercio FOREIGN KEY (comercio_id)
+    REFERENCES comercios(id) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
 -- =====================================================================

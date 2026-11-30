@@ -7,6 +7,8 @@ const {
     subirPedido,
     obtenerPerfilComercio,
     actualizarPerfilComercio,
+    obtenerMiHorario,
+    guardarMiHorario,
     subirLogo,
     quitarLogo,
     listarVentas,
@@ -35,6 +37,10 @@ router.patch('/comercios/pedidos/:id/subir', soloComercio, subirPedido);
 // Semana 3 (CU12) - Perfil del comercio
 router.get('/comercio/perfil', soloComercio, obtenerPerfilComercio);
 router.patch('/comercio/perfil', soloComercio, actualizarPerfilComercio);
+
+// Horario de atencion: las franjas en las que atiende, y si ahora esta abierto o cerrado
+router.get('/comercio/horarios', soloComercio, obtenerMiHorario);
+router.put('/comercio/horarios', soloComercio, guardarMiHorario);
 
 // Logo del comercio. El archivo viaja como multipart/form-data en el campo imagen, y
 // recibirImagen va despues de soloComercio: sin sesion valida no se lee ningun archivo.

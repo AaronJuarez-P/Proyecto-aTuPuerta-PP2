@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { Minus, Package, Plus, ShoppingCart, Store, TriangleAlert } from 'lucide-react'
+import { DoorClosed, Minus, Package, Plus, ShoppingCart, Store, TriangleAlert } from 'lucide-react'
 import { cotizarEnvio } from '../../api/carrito'
 import { Cargando, IlustracionVacia, MensajeError, MiniaturaRubro } from '../../components/Comunes/Comunes'
 import { useAvisos } from '../../context/avisos'
 import { useCarrito } from '../../context/carrito'
 import { useCarga } from '../../hooks/useCarga'
 import { formatearPrecio, plural } from '../../utils/formato'
+import { textoEnFrase } from '../../utils/horarios'
 import { urlImagen } from '../../utils/imagenes'
 import './Carrito.css'
 
@@ -63,6 +64,12 @@ export default function Carrito() {
   const comercios = carrito?.comercios ?? []
   const hayNoDisponibles = comercios.some((grupo) => grupo.items.some((item) => !item.disponible))
 
+  // Un comercio con horario cargado que está cerrado ahora: se puede dejar su pedido armado en el
+  // carrito, pero no confirmarlo (el backend también lo rechaza). Sin horario cargado, o con un
+  // backend que no manda el dato, abierto_ahora no es false y el comercio no cuenta como cerrado.
+  const hayCerrados = comercios.some((grupo) => grupo.abierto_ahora === false)
+  const noSePuedeContinuar = hayNoDisponibles || hayCerrados
+
   // El envío de cada pedido se cotiza al backend (la misma cuenta que hace confirmar). Solo
   // depende de qué comercios hay en el carrito, no de cuántas unidades: cambiar una cantidad
   // no lo vuelve a pedir. Se pide acá y no dentro de GET /carrito/listar, que lo consulta el
@@ -117,6 +124,16 @@ export default function Carrito() {
                     <h2><Store size={20} /> {grupo.comercio_nombre}</h2>
                     <Link to={`/comercios/${grupo.comercio_id}`}>Agregar más</Link>
                   </header>
+
+                  {grupo.abierto_ahora === false && (
+                    <p className="carrito-cerrado" role="status">
+                      <DoorClosed size={16} />
+                      <span>
+                        <strong>{grupo.comercio_nombre} está cerrado ahora</strong> · {textoEnFrase(grupo.estado_horario)}.
+                        Podés dejar tus productos acá y confirmar el pedido cuando abra.
+                      </span>
+                    </p>
+                  )}
 
                   {grupo.items.map((item) => (
                     <article
@@ -228,7 +245,13 @@ export default function Carrito() {
                 </p>
               )}
 
-              {hayNoDisponibles ? (
+              {hayCerrados && (
+                <p className="resumen-nota resumen-nota-alerta">
+                  Sacá los productos de los comercios cerrados o esperá a que abran.
+                </p>
+              )}
+
+              {noSePuedeContinuar ? (
                 <span className="confirmar-button deshabilitado" aria-disabled="true">
                   Continuar con el pedido
                 </span>

@@ -54,6 +54,16 @@ export const obtenerPerfilComercio = () => pedir('/comercio/perfil')
 export const actualizarPerfilComercio = (cambios) =>
   pedir('/comercio/perfil', { metodo: 'PATCH', body: cambios })
 
+// Las franjas en las que atiende y si ahora está abierto:
+// -> { franjas: [{ dia, abre, cierra }], estado: { abierto, texto } }
+// dia va de 1 (lunes) a 7 (domingo), las horas son HH:MM y cierra puede ser 24:00. Sin franjas,
+// abierto y texto son null: sin horario cargado se le puede pedir a cualquier hora.
+export const obtenerMiHorario = () => pedir('/comercio/horarios')
+
+// Reemplaza el horario ENTERO (hasta dos franjas por día, sin superponerse; [] lo deja sin
+// horario). Un 400 trae el motivo en castellano. -> { mensaje, franjas, estado }
+export const guardarMiHorario = (franjas) => pedir('/comercio/horarios', { metodo: 'PUT', body: { franjas } })
+
 // Logo del comercio -> { comercio } (el perfil, con logo)
 export const subirLogo = (imagen) => pedir('/comercio/logo', { metodo: 'PUT', body: aFormulario({}, imagen) })
 

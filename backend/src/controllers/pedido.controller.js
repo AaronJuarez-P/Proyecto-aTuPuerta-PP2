@@ -6,6 +6,7 @@ const {
     registrarRetiroPedido,
     bloquearPagoDelPedido,
     registrarCobroEfectivo,
+    totalAPagarSql,
     ESTADOS_PARA_REPARTIR
 } = require('../services/pedido.service');
 const { bloquearRepartidor, actualizarDisponibilidad } = require('../services/repartidor.service');
@@ -75,7 +76,8 @@ const buscarDetallePedido = async (conexion, pedidoId) => {
                 pe.tiempo_estimado,
                 pe.comision,
                 pe.costo_envio,
-                (pe.total + pe.costo_envio) AS total_a_pagar,
+                pe.propina,
+                ${totalAPagarSql('pe')} AS total_a_pagar,
                 pe.metodo_pago,
                 co.nombre AS comercio,
                 co.direccion AS direccion_comercio,
@@ -87,10 +89,15 @@ const buscarDetallePedido = async (conexion, pedidoId) => {
         [pedidoId]
     );
 
-    // costo_envio y total_a_pagar (lo que se le cobra al cliente) salen como numeros,
+    // costo_envio, propina y total_a_pagar (lo que se le cobra al cliente) salen como numeros,
     // porque mysql2 devuelve los DECIMAL como string
     const pedido = pedidos[0];
-    return pedido && { ...pedido, costo_envio: Number(pedido.costo_envio), total_a_pagar: Number(pedido.total_a_pagar) };
+    return pedido && {
+        ...pedido,
+        costo_envio: Number(pedido.costo_envio),
+        propina: Number(pedido.propina),
+        total_a_pagar: Number(pedido.total_a_pagar)
+    };
 };
 
 // Los UPDATE condicionales de pedido.service.js solo dicen si pudieron o no. Cuando no
@@ -218,7 +225,8 @@ const listarPedidos = async (req, res) => {
                     pe.tiempo_estimado,
                     pe.comision,
                     pe.costo_envio,
-                    (pe.total + pe.costo_envio) AS total_a_pagar,
+                    pe.propina,
+                    ${totalAPagarSql('pe')} AS total_a_pagar,
                     pe.metodo_pago,
                     co.nombre AS comercio,
                     co.direccion AS direccion_comercio,
@@ -231,7 +239,7 @@ const listarPedidos = async (req, res) => {
              WHERE pe.repartidor_id IS NULL
                AND pe.estado IN (?)
              GROUP BY pe.id, pe.estado, pe.distancia_km, pe.tiempo_estimado,
-                      pe.comision, pe.costo_envio, pe.total, pe.metodo_pago, co.nombre, co.direccion
+                      pe.comision, pe.costo_envio, pe.propina, pe.total, pe.metodo_pago, co.nombre, co.direccion
              ORDER BY pe.id ASC
              LIMIT ? OFFSET ?`,
             [ESTADOS_PARA_REPARTIR, limite, offset]
@@ -246,6 +254,7 @@ const listarPedidos = async (req, res) => {
                 pedidos: pedidos.map((pedido) => ({
                     ...pedido,
                     costo_envio: Number(pedido.costo_envio),
+                    propina: Number(pedido.propina),
                     total_a_pagar: Number(pedido.total_a_pagar)
                 })),
                 paginacion: { pagina, limite, total: total[0].cantidad }

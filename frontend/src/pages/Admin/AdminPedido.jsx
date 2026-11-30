@@ -88,6 +88,7 @@ export default function AdminPedido() {
                   ))}
                   <div className="dato-fila"><span>Subtotal</span><strong>{formatearPrecio(pedido.total)}</strong></div>
                   <div className="dato-fila"><span>Envío</span><strong>{formatearPrecio(pedido.costo_envio)}</strong></div>
+                  <div className="dato-fila"><span>Propina</span><strong>{formatearPrecio(pedido.propina)}</strong></div>
                   <div className="dato-fila"><span>Total a pagar</span><strong>{formatearPrecio(pedido.total_a_pagar)}</strong></div>
                   <div className="dato-fila"><span>Medio de pago</span><strong>{METODOS_PAGO[pedido.metodo_pago] ?? pedido.metodo_pago}</strong></div>
                   <div className="dato-fila"><span>Comisión del repartidor</span><strong>{formatearPrecio(pedido.comision)}</strong></div>

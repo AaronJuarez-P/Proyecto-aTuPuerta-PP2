@@ -363,9 +363,12 @@
 //**Verificación en base:** el pago sigue en `pendiente`. Sin esta guarda, simular un pago aprobado
 //"cobraba" el efectivo sin que nadie hubiera entregado nada.
 //
-//### Caso 22 — El cliente no lo cancela solo
-//**Request:** `PATCH /api/pedidos/7/cancelar`
-//**Respuesta esperada:** `409 Conflict` → `"... Los pedidos en efectivo pasan directo a preparación, así que ya no se cancelan desde acá: hacé un reclamo"`
+//### Caso 22 — El cliente todavía lo puede cancelar (sin cancelarlo)
+//**Request:** `GET /api/pedidos/7`
+//**Respuesta esperada:** `"se_puede_cancelar": true` y `"segundos_para_cancelar"` de unos 300: un pedido en
+//efectivo recién confirmado está en sus primeros minutos de preparación. **No lo canceles acá**: los casos
+//que siguen lo toman y lo entregan. La cancelación del cliente tiene su propia sección más abajo
+//("Cancelar un pedido en los primeros minutos").
 //
 //### Caso 23 — El repartidor ve cuánto cobrar
 //**Precondición:** token de Lucía, en servicio.
@@ -393,6 +396,170 @@
 //SELECT estado, motivo_rechazo FROM pagos WHERE pedido_id = 8;
 //-- fallido | El pedido se canceló antes de la entrega: no se cobró
 //```
+//
+//---
+//---
+//
+//# Propina para el repartidor (29/11)
+//
+//El cliente puede dejarle una propina al repartidor: `POST /api/carrito/confirmar` acepta
+//`{ "propina": <entero de pesos, de 0 a 10000> }`. Se le suma a **cada pedido** de la compra (cada
+//uno lo lleva un repartidor distinto) y va **entera al repartidor**. Sin decirla vale 0.
+//
+//**Cómo se calcula lo que se paga:** `total_a_pagar = total + costo_envio + propina`. `total` sigue
+//siendo solo los productos (es lo que ve el comercio en sus ventas). **Los montos de los casos de
+//arriba no cambian** porque sus pedidos no llevan propina. Con la propina de estos casos, un
+//pedido de $2.100 con envío de $612 paga `2100 + 612 + 500 = 3212`.
+//
+//### Caso 26 — Confirmar con propina y pagar
+//**Precondición:** un producto en el carrito de María.
+//**Request:** `POST /api/carrito/confirmar` → `{ "metodo_pago": "mercadopago", "propina": 500 }`
+//**Respuesta esperada:** `201 Created`, y el pedido trae `"propina": 500` y
+//`"total_a_pagar": 3212` (`total` 2100 + `costo_envio` 612 + `propina` 500).
+//**Request:** `POST /api/pedidos/:id/pagar` → `"pago": { "monto": 3212, ... }`. Con
+//`MP_MODO=sandbox`, la preferencia lleva un ítem más: `Propina para el repartidor`, de una unidad.
+//**Verificación en base:**
+//```sql
+//SELECT total, costo_envio, propina FROM pedidos WHERE id = 9;
+//-- 2100.00 | 612.00 | 500.00
+//SELECT monto FROM pagos WHERE pedido_id = 9;
+//-- 3212.00
+//```
+//
+//### Caso 27 — Pagar sin la propina no alcanza
+//**Request:** `POST /api/pagos/simular` → `{ "pedido_id": 9, "resultado": "approved", "monto": 2712 }`
+//**Respuesta esperada:** `200 OK` con `"resultado": "monto_invalido"`: el pedido se cancela y el stock
+//vuelve. Con `MP_MODO=sandbox` es el mismo control que hace el webhook al consultar el monto real.
+//Sin `monto`, el simulador paga lo que corresponde (3212) y se aprueba.
+//
+//### Caso 28 — Una propina que no vale
+//**Precondición:** un producto en el carrito de María.
+//**Request:** `POST /api/carrito/confirmar` → `{ "propina": -1 }`; también `1.5`, `"500"`, `null`,
+//`true`, `[300]` y `10001`.
+//**Respuesta esperada:** `400 Bad Request` → `propina tiene que ser un número entero de pesos, entre 0 y 10000`.
+//**Verificación:** `GET /api/carrito/listar` sigue mostrando el producto: no se creó nada, y no se
+//gastó una llamada a Mapbox (se valida antes de calcular las rutas). `0` y `10000` sí valen.
+//
+//### Caso 29 — En efectivo se da en mano, junto con el resto
+//**Precondición:** un producto en el carrito de María.
+//**Request:** `POST /api/carrito/confirmar` → `{ "metodo_pago": "efectivo", "propina": 300 }`
+//**Respuesta esperada:** `201 Created`, `"propina": 300` y `"total_a_pagar": 3012`.
+//**Verificación en base:**
+//```sql
+//SELECT metodo, estado, monto FROM pagos WHERE pedido_id = 10;
+//-- efectivo | pendiente | 3012.00        <- incluye la propina
+//```
+//
+//### Caso 30 — El repartidor la ve antes de tomar el pedido, y la cobra al entregar
+//**Precondición:** token de Lucía, en servicio.
+//**Request:** `GET /api/pedido/listar`
+//**Respuesta esperada:** el pedido 10 viene con `"propina": 300` y `"total_a_pagar": 3012`.
+//`PATCH /api/pedido/asignar/10` y el `en_curso` de `GET /api/repartidor/entregas` traen lo mismo.
+//Después de entregarlo (Caso 24), `GET /api/repartidor/entregas` suma 300 en `"resumen.propinas"`.
+//Un pedido que se canceló **no** suma, aunque la repartidora lo haya tenido en camino.
+//
+//### Caso 31 — La venta del comercio no incluye ni el envío ni la propina
+//**Precondición:** el pedido 10 entregado. Token de la librería.
+//**Request:** `GET /api/comercio/ventas/10`
+//**Respuesta esperada:** `"venta": { "total": 2100, ... }`: solo los productos.
+//
+//### Caso 32 — Los pedidos de antes no tienen propina
+//**Request:** `GET /api/pedidos/2` (el de la semilla)
+//**Respuesta esperada:** `"propina": 0` y `"total_a_pagar"` igual a `"total"`.
+//
+//---
+//---
+//
+//# Cancelar un pedido en los primeros minutos (29/11)
+//
+//El cliente cancela su pedido en dos casos: **esperando el pago** (sin límite de tiempo, como siempre) y
+//**en preparación, durante los primeros minutos** (`CANCELACION_MINUTOS`, 5 por defecto), mientras ninguna
+//repartidora lo tome y el comercio no lo marque listo. La ventana es `pedidos.cancelable_hasta`: la pone el
+//backend cuando el pedido entra a `en_preparacion`, tanto con el pago aprobado como en efectivo. Los pedidos
+//de antes de la migración no tienen ventana (`NULL`).
+//
+//`GET /api/pedidos/:id` lo dice: `se_puede_cancelar` y `segundos_para_cancelar` (los que quedan, calculados
+//por la base; `null` si el pedido no está en preparación o no tiene ventana).
+//
+//### Caso 33 — Pagado online: se cancela y la devolución es manual
+//**Precondición:** un pedido de María pagado y aprobado (Casos 1 y 7), por ejemplo el 12.
+//**Request:** `GET /api/pedidos/12` → `"estado": "en_preparacion"`, `"se_puede_cancelar": true` y
+//`"segundos_para_cancelar"` entre 1 y 300.
+//**Request:** `PATCH /api/pedidos/12/cancelar` (token de María)
+//**Respuesta esperada:** `200 OK`
+//```json
+//{ "mensaje": "Pedido cancelado. Te vamos a devolver $2712: lo gestiona el equipo de ATuPuerta",
+//  "pedido": { "id": 12, "estado": "cancelado", "estado_anterior": "en_preparacion" },
+//  "reembolso_manual": true }
+//```
+//**Verificación en base:**
+//```sql
+//SELECT estado, motivo_cancelacion FROM pedidos WHERE id = 12;
+//-- cancelado | Cancelado por el cliente en los primeros 5 minutos
+//SELECT estado, monto FROM pagos WHERE pedido_id = 12;
+//-- aprobado | 2712.00        <- el pago sigue aprobado: es lo que pasó, y la devolución se hace a mano
+//```
+//**Avisos:** la librería recibe "El cliente canceló el pedido #12: no lo prepares. Los productos volvieron a
+//tu stock." y los administradores, "El cliente canceló el pedido #12, que ya estaba pagado: hay que
+//devolverle $2712 por MercadoPago." (`GET /api/notificaciones` con su token). El stock vuelve.
+//
+//### Caso 34 — En efectivo: nunca se cobró nada
+//**Precondición:** un pedido de María en efectivo recién confirmado (Caso 20).
+//**Request:** `PATCH /api/pedidos/13/cancelar` → `{ "motivo": "Me equivoqué de dirección" }` (el motivo es opcional)
+//**Respuesta esperada:** `200 OK`, `"reembolso_manual": false`.
+//**Verificación en base:**
+//```sql
+//SELECT estado, motivo_rechazo FROM pagos WHERE pedido_id = 13;
+//-- fallido | El pedido se canceló antes de la entrega: no se cobró
+//SELECT motivo_cancelacion FROM pedidos WHERE id = 13;
+//-- Cancelado por el cliente: Me equivoqué de dirección
+//```
+//Los administradores **no** reciben aviso de devolución: no hay nada que devolver.
+//
+//### Caso 35 — Esperando el pago: como siempre
+//**Precondición:** un pedido de María en `pago_espera`.
+//**Request:** `GET /api/pedidos/14` → `"se_puede_cancelar": true` y `"segundos_para_cancelar": null` (no hay cuenta).
+//**Request:** `PATCH /api/pedidos/14/cancelar`
+//**Respuesta esperada:** `200 OK`, `"mensaje": "Pedido cancelado. Los productos volvieron al catálogo"` y
+//`"reembolso_manual": false`. La librería no recibe ningún aviso: para ella el pedido nunca existió.
+//
+//### Caso 36 — Ya lo tomó una repartidora
+//**Precondición:** un pedido en efectivo (Caso 20) y Lucía lo tomó (`PATCH /api/pedido/asignar/15`).
+//**Request:** `PATCH /api/pedidos/15/cancelar`
+//**Respuesta esperada:** `409 Conflict` → `"Un repartidor ya tomó tu pedido: para cancelarlo, hacé un reclamo"`.
+//`GET /api/pedidos/15` ya no ofrece cancelar (`"se_puede_cancelar": false`).
+//
+//### Caso 37 — Ya lo dejó listo el comercio
+//**Precondición:** un pedido en efectivo (Caso 20) y la librería lo marcó listo (`PATCH /api/comercios/pedidos/16/subir`).
+//**Request:** `PATCH /api/pedidos/16/cancelar`
+//**Respuesta esperada:** `409 Conflict` → `El pedido está en estado "preparado". El comercio ya terminó de prepararlo, así que ya no se cancela desde acá: hacé un reclamo`.
+//
+//### Caso 38 — Pasó el plazo (se prueba a mano)
+//Esperar 5 minutos de verdad no es práctico: se adelanta la ventana desde la base.
+//**Precondición:** un pedido en efectivo recién confirmado (Caso 20), por ejemplo el 17.
+//```sql
+//UPDATE pedidos SET cancelable_hasta = NOW() - INTERVAL 1 SECOND WHERE id = 17;
+//```
+//**Request:** `GET /api/pedidos/17` → `"se_puede_cancelar": false` y `"segundos_para_cancelar": 0`.
+//**Request:** `PATCH /api/pedidos/17/cancelar`
+//**Respuesta esperada:** `409 Conflict` → `"Pasaron los 5 minutos para cancelarlo y el comercio ya lo está preparando. Si tenés un problema, hacé un reclamo"`.
+//El pedido sigue en `en_preparacion` y el stock no cambia. Con `CANCELACION_MINUTOS=10` en el `.env` (y el
+//backend reiniciado), la ventana de los pedidos nuevos es de 10 minutos y el mensaje dice "Pasaron los 10 minutos".
+//
+//### Caso 39 — Un pedido de antes de la cancelación no tiene ventana
+//**Request:** `PATCH /api/pedidos/3/cancelar` (el 3 de la semilla: pagado, en preparación y sin repartidora, con
+//`cancelable_hasta` en `NULL`)
+//**Respuesta esperada:** `409 Conflict` → "Pasaron los 5 minutos...". Antes de probarlo, `GET /api/pedidos/3`
+//da `"se_puede_cancelar": false` y `"segundos_para_cancelar": null`. Sigue en `en_preparacion`.
+//
+//### Caso 40 — Cancelar justo cuando una repartidora lo toma (a mano, con dos pestañas)
+//**Precondición:** un pedido en efectivo recién confirmado (Caso 20), Lucía en servicio.
+//Mandar `PATCH /api/pedidos/18/cancelar` (María) y `PATCH /api/pedido/asignar/18` (Lucía) casi a la vez
+//(por ejemplo con dos pestañas de Postman o con `Promise.all` en la consola del navegador).
+//**Respuesta esperada:** **una sola** da `200 OK` y la otra `409`, nunca `500`. Si gana la cancelación: el pedido
+//queda `cancelado`, sin repartidora, Lucía sigue disponible y el stock vuelve. Si gana Lucía: el pedido
+//queda `en_camino` y la cancelación dio `409`. `prueba-flujos.js` hace esto cuatro veces en su sección
+//"Cancelación del cliente".
 //
 //---
 //---

@@ -326,6 +326,23 @@
   margin-bottom: 0;
 }
 
+/* "¿Te arrepentiste?": la cuenta regresiva para cancelar un pedido que ya está en preparación */
+.pedido-page .pedido-arrepentimiento h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pedido-page .pedido-arrepentimiento h2 svg {
+  color: var(--brand);
+}
+
+/* Cifras de ancho fijo: la cuenta cambia cada segundo y no tiene que mover el texto de al lado */
+.pedido-page .pedido-arrepentimiento .cuenta-regresiva {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
 .pedido-page .simulador-pago {
   padding: 16px;
   border: 1px dashed var(--accent);

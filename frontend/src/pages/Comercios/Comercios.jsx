@@ -1,5 +1,5 @@
 import { Link, useSearchParams } from 'react-router'
-import { Clock, Heart, MapPin, Package, Search, Star, Store } from 'lucide-react'
+import { Clock, DoorOpen, Heart, MapPin, Package, Search, Star, Store } from 'lucide-react'
 import { buscarProductos, listarComercios } from '../../api/catalogo'
 import { listarFavoritos } from '../../api/favoritos'
 import BotonFavorito from '../../components/BotonFavorito/BotonFavorito'
@@ -17,15 +17,16 @@ const COMERCIOS_POR_PAGINA = 12
 // ofrece uno solo: es el corte que más se usa en las apps de delivery.
 const CALIFICACION_MINIMA = 4
 
-// Los filtros viven en la URL (?categoria=&buscar=&favoritos=1&calificacion_min=4&orden=nombre&
-// pagina=): así la landing puede linkear directo a un rubro y el botón "atrás" del navegador
-// vuelve al filtro anterior. El orden por defecto, "recomendados", no se escribe en la URL.
+// Los filtros viven en la URL (?categoria=&buscar=&favoritos=1&calificacion_min=4&abiertos=1&
+// orden=nombre&pagina=): así la landing puede linkear directo a un rubro y el botón "atrás" del
+// navegador vuelve al filtro anterior. El orden por defecto, "recomendados", no se escribe en la URL.
 export default function Comercios() {
   const [parametros, setParametros] = useSearchParams()
   const categoria = parametros.get('categoria') ?? ''
   const buscar = parametros.get('buscar') ?? ''
   const soloFavoritos = parametros.get('favoritos') === '1'
   const soloBuenas = parametros.get('calificacion_min') === String(CALIFICACION_MINIMA)
+  const soloAbiertos = parametros.get('abiertos') === '1'
   const orden = parametros.get('orden') === 'nombre' ? 'nombre' : 'recomendados'
   const pagina = Number(parametros.get('pagina')) || 1
 
@@ -45,6 +46,7 @@ export default function Comercios() {
       buscar,
       orden,
       calificacion_min: soloBuenas ? CALIFICACION_MINIMA : '',
+      abiertos: soloAbiertos ? 1 : '',
       pagina,
       limite: COMERCIOS_POR_PAGINA,
     }
@@ -54,7 +56,7 @@ export default function Comercios() {
     }
 
     return favoritos.habilitado ? listarFavoritos(filtros) : Promise.resolve(null)
-  }, [soloFavoritos, favoritos.habilitado, categoria, buscar, orden, soloBuenas, pagina])
+  }, [soloFavoritos, favoritos.habilitado, categoria, buscar, orden, soloBuenas, soloAbiertos, pagina])
 
   // CU04: el mismo texto también busca productos, de cualquier comercio. En la lista de
   // favoritos no: ahí el texto solo filtra los comercios guardados.
@@ -69,6 +71,7 @@ export default function Comercios() {
       buscar,
       favoritos: soloFavoritos ? '1' : '',
       calificacion_min: soloBuenas ? String(CALIFICACION_MINIMA) : '',
+      abiertos: soloAbiertos ? '1' : '',
       orden: orden === 'nombre' ? 'nombre' : '',
       ...cambios,
     }
@@ -99,7 +102,7 @@ export default function Comercios() {
   // ?favoritos=1 sin ser cliente: no hay favoritos que mostrar, y se invita a entrar
   const pideFavoritosSinSesion = soloFavoritos && !favoritos.habilitado
   // Solo los favoritos, sin otro filtro: si no hay ninguno es porque no guardó ninguno
-  const soloFavoritosSinMas = soloFavoritos && !categoria && !buscar && !soloBuenas
+  const soloFavoritosSinMas = soloFavoritos && !categoria && !buscar && !soloBuenas && !soloAbiertos
   const lista = comercios.datos?.comercios ?? []
   const total = comercios.datos?.paginacion?.total ?? 0
   const productosEncontrados = productos.datos?.productos ?? []
@@ -170,6 +173,16 @@ export default function Comercios() {
                   <option value="nombre">Nombre (A-Z)</option>
                 </select>
               </div>
+
+              {/* Solo los que tienen horario cargado y están abiertos ahora: sin horario no se sabe */}
+              <button
+                type="button"
+                className={soloAbiertos ? 'active' : ''}
+                aria-pressed={soloAbiertos}
+                onClick={() => cambiarFiltros({ abiertos: soloAbiertos ? '' : '1', pagina: undefined })}
+              >
+                <DoorOpen size={16} /> Abiertos ahora
+              </button>
 
               {/* "4 o más" sobre el promedio de verdad: lo explica el texto para lectores de pantalla */}
               <button
@@ -270,7 +283,7 @@ export default function Comercios() {
             icono={soloFavoritos ? Heart : Store}
             titulo={soloFavoritosSinMas ? 'Sin favoritos todavía' : 'No encontramos comercios'}
             accion={
-              (categoria || buscar || soloFavoritos || soloBuenas) && (
+              (categoria || buscar || soloFavoritos || soloBuenas || soloAbiertos) && (
                 <button type="button" className="boton boton-secundario" onClick={limpiarFiltros}>
                   {soloFavoritosSinMas ? 'Ver todos los comercios' : 'Sacar los filtros'}
                 </button>
@@ -279,9 +292,11 @@ export default function Comercios() {
           >
             {soloFavoritosSinMas
               ? 'Todavía no guardaste comercios. Tocá el corazón de uno para tenerlo a mano.'
-              : buscar || categoria || soloBuenas
-                ? 'Probá con otra búsqueda o sacá los filtros.'
-                : 'Todavía no hay comercios activos en la plataforma.'}
+              : soloAbiertos
+                ? 'Ahora no hay comercios abiertos con esos filtros. Probá más tarde o sacá los filtros.'
+                : buscar || categoria || soloBuenas
+                  ? 'Probá con otra búsqueda o sacá los filtros.'
+                  : 'Todavía no hay comercios activos en la plataforma.'}
           </EstadoVacio>
         ) : (
           <div className="comercios-grid">
@@ -306,6 +321,15 @@ export default function Comercios() {
                     valor={comercio.calificacion_promedio}
                     cantidad={comercio.calificacion_cantidad}
                   />
+
+                  {/* Solo si cargó horario: sin franjas el comercio no es ni abierto ni cerrado. El texto
+                      lo arma el backend ("Abierto · cierra a las 20:00" o "Abre mañana a las 09:00") */}
+                  {typeof comercio.abierto_ahora === 'boolean' && (
+                    <span className={`comercio-estado-horario ${comercio.abierto_ahora ? 'abierto' : 'cerrado'}`}>
+                      {comercio.abierto_ahora ? comercio.estado_horario : `Cerrado · ${comercio.estado_horario}`}
+                    </span>
+                  )}
+
                   <p>
                     <MapPin size={16} /> {comercio.direccion}
                     <br />

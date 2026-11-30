@@ -55,6 +55,12 @@ export function formatearMinutos(minutos) {
   return resto ? `${horas} h ${resto} min` : `${horas} h`
 }
 
+// Una cuenta regresiva como "4:59" (minutos y segundos, estos siempre con dos cifras)
+export function formatearCuentaRegresiva(segundos) {
+  const total = Math.max(Math.floor(Number(segundos) || 0), 0)
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
+}
+
 // "2 productos", "1 producto"
 export const plural = (cantidad, singular, pluralTexto = `${singular}s`) =>
   `${cantidad} ${cantidad === 1 ? singular : pluralTexto}`

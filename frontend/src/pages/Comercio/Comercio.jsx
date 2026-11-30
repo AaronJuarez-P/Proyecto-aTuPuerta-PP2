@@ -12,6 +12,7 @@ import { useSesion } from '../../context/sesion'
 import { useCarga } from '../../hooks/useCarga'
 import { useFavoritos } from '../../hooks/useFavoritos'
 import { formatearFecha, formatearPrecio, plural } from '../../utils/formato'
+import { resumenDeLaSemana, textoEnFrase } from '../../utils/horarios'
 import { urlImagen } from '../../utils/imagenes'
 import './Comercio.css'
 
@@ -101,6 +102,9 @@ export default function Comercio() {
 
   const datosComercio = comercio.datos?.comercio
   const calificacion = datosComercio?.calificacion ?? SIN_CALIFICACIONES
+  // Las franjas de la semana. Igual que con la calificación: si el backend todavía no las manda,
+  // la página se ve sin horario en vez de romperse.
+  const horarios = datosComercio?.horarios ?? []
   const lista = productos.datos?.productos ?? []
 
   return (
@@ -147,6 +151,27 @@ export default function Comercio() {
 
               <p><MapPin size={18} /> {datosComercio.direccion}</p>
               <p><Clock size={18} /> {datosComercio.horario_atencion}</p>
+
+              {/* Solo si cargó franjas: sin ellas no es ni abierto ni cerrado y se le puede pedir siempre.
+                  Cerrado se puede mirar y armar el carrito, pero no confirmar (lo dice el carrito). */}
+              {typeof datosComercio.abierto_ahora === 'boolean' && (
+                <div className={`comercio-horario ${datosComercio.abierto_ahora ? 'abierto' : 'cerrado'}`}>
+                  {datosComercio.abierto_ahora ? (
+                    <p className="comercio-horario-estado"><strong>{datosComercio.estado_horario}</strong></p>
+                  ) : (
+                    <p className="comercio-horario-estado" role="status">
+                      <strong>Cerrado ahora</strong> · {textoEnFrase(datosComercio.estado_horario)}. Podés armar tu
+                      carrito y confirmarlo cuando abra.
+                    </p>
+                  )}
+
+                  <ul className="comercio-franjas" aria-label="Horario de la semana">
+                    {resumenDeLaSemana(horarios).map(({ numero, nombre, texto }) => (
+                      <li key={numero}><span>{nombre}</span> {texto}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
           </div>
         ) : (

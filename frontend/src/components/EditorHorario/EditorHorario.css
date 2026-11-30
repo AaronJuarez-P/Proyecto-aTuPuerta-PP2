@@ -1,0 +1,122 @@
+/* El editor del horario de atención (perfil del comercio). Todo acotado a .editor-horario. */
+
+.editor-horario .editor-horario-estado {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.95rem;
+}
+
+.editor-horario .editor-horario-estado strong.abierto {
+  color: var(--brand);
+}
+
+.editor-horario .editor-horario-estado strong.cerrado {
+  color: var(--muted);
+}
+
+.editor-horario .texto-apagado {
+  margin: 0;
+}
+
+.editor-horario .editor-horario-dias {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+/* Un renglón por día: el nombre, las franjas y el botón de agregar */
+.editor-horario .editor-horario-dia {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+}
+
+.editor-horario .editor-horario-dia + .editor-horario-dia {
+  border-top: 1px solid var(--border);
+}
+
+.editor-horario .editor-horario-nombre {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.editor-horario .editor-horario-franjas {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.editor-horario .editor-horario-cerrado {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.editor-horario .editor-horario-franja {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.editor-horario .editor-horario-franja label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.editor-horario .editor-horario-franja input[type='time'] {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: white;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 0.95rem;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.editor-horario .editor-horario-franja input[type='time']:focus {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-light);
+}
+
+.editor-horario .editor-horario-quitar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.editor-horario .editor-horario-quitar:hover {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+/* En un celular el renglón se apila: el nombre arriba, las franjas abajo y el botón al final */
+@media (max-width: 650px) {
+  .editor-horario .editor-horario-dia {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .editor-horario .editor-horario-dia > .boton {
+    justify-self: start;
+  }
+}

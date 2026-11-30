@@ -105,7 +105,7 @@
 //| 7.5 | `GET /pedidos/5` | María | `200` · `estado: "pago_espera"` |
 //| 7.6 | `GET /notificaciones` | María | aviso `pedido_creado` del pedido #5 |
 //| 7.7 ⭐ | `PATCH /pedidos/4/cancelar` | María | `200` · y `GET /productos/1` vuelve a `stock: 25` |
-//| 7.8 | `PATCH /pedidos/4/cancelar` otra vez | María | `409` · "...Solo se puede cancelar un pedido que todavía no pagaste..." |
+//| 7.8 | `PATCH /pedidos/4/cancelar` otra vez | María | `409` · "...ya no se puede cancelar" (un pedido cancelado no se cancela de nuevo) |
 //| 7.9 | `POST /pedidos/4/pagar` | María | `409` · un cancelado no se paga |
 //| 7.10 | `POST /pedidos/5/pagar` y después `POST /pagos/simular` → `{ "pedido_id": 5, "resultado": "approved" }` | María | `201` y `200` · `resultado: "aprobado"` |
 //| 7.11 | `GET /notificaciones` | María | aviso `pago_aprobado` (semana 11) |

@@ -12,6 +12,7 @@ backend/
 │   ├── aTuPuerta.sql               <- esquema completo + datos de prueba (arranca con DROP DATABASE)
 │   ├── migraciones/                <- para actualizar una base que ya tiene datos
 │   ├── prueba-flujos.js            <- prueba automática de punta a punta (semana 14)
+│   ├── prueba-horarios.js          <- prueba de las funciones puras del horario de atención (no necesita servidor)
 │   └── cliente-seguimiento.js      <- cliente de socket para probar el tiempo real a mano
 ├── postman/
 │   ├── ATuPuerta.postman_collection.json <- colección importable con TODOS los endpoints
@@ -83,6 +84,7 @@ backend/
 │   │   ├── auditoria.service.js
 │   │   ├── catalogo.service.js     <- la consulta de comercios, compartida por el catálogo y los favoritos
 │   │   ├── calificacion.service.js <- reglas de las calificaciones, cómo se firma una opinión y los promedios
+│   │   ├── horario.service.js      <- franjas de atención: la hora de Argentina, validarlas, abierto o cerrado y los SQL del catálogo
 │   │   ├── imagen.service.js       <- logo y fotos: tipo real, nombre al azar, dónde se guardan y se borran
 │   │   ├── pedido.service.js       <- máquina de estados, stock, cancelación, asignación, entrega, comisión, costo de envío y cobro en efectivo
 │   │   ├── pago.service.js         <- adaptador de MercadoPago
@@ -367,14 +369,24 @@ node scripts/prueba-flujos.js
 Recorre todos los flujos de punta a punta —registro, perfiles, carrito, pago, preparación,
 reparto, entrega, historial, repetición, notificaciones, administración, reclamos,
 auditoría, sesiones, socket, imágenes, medios de pago, favoritos, calificaciones, el catálogo por
-calificación y límites— y verifica los códigos y los datos clave de cada
-respuesta (404 verificaciones). Termina con código distinto de 0 si algo falla, así que
-sirve como prueba de regresión antes de entregar o de mergear. Otra URL:
+calificación, la propina, la cancelación del cliente, los horarios de atención y límites— y verifica
+los códigos y los datos clave de cada respuesta (590 verificaciones). Termina con código distinto de 0
+si algo falla, así que sirve como prueba de regresión antes de entregar o de mergear. Otra URL:
 `BASE_URL=http://localhost:4100/api node scripts/prueba-flujos.js`.
 
 > Funciona con `EMAIL_MODO=mock` (lee el código de la respuesta del registro) y con `off`
-> (saltea los pasos del código: quedan 386 verificaciones). Con `smtp` o `consola` no tiene forma de
-> leer el código, así que corta en el primer registro y pide cambiar de modo.
+> (saltea los pasos del código: quedan 571 verificaciones). Con `smtp` o `consola` no tiene forma de
+> leer el código, así que corta en el primer registro y pide cambiar de modo. Cuenta con
+> `CANCELACION_MINUTOS` sin definir (vale 5). Como los horarios dependen del día, esta prueba nunca
+> carga franjas que cubran "hoy": usa siete días de 00:00 a 24:00 (siempre abierto) o una sola franja
+> dentro de tres días (cerrado hoy), así que da lo mismo a la hora que se corra.
+
+**Horarios sin servidor.** Las funciones puras de `services/horario.service.js` (la hora de Argentina,
+validar franjas, abierto o cerrado) se prueban aparte, sin base ni servidor:
+
+```bash
+node scripts/prueba-horarios.js
+```
 
 > El último bloque agota a propósito el límite de logins fallidos, así que por
 > `RATE_LIMIT_VENTANA_MINUTOS` los logins desde esa máquina dan `429`. Reiniciar el servidor
@@ -658,8 +670,8 @@ errores de tipeo y los números inventados.
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| `GET` | `/api/comercios` | Lista comercios activos. Filtros: `categoria`, `buscar`, `orden`, `calificacion_min`, `pagina`, `limite`. Cada uno trae `calificacion_promedio` y `calificacion_cantidad` |
-| `GET` | `/api/comercios/:id` | Detalle de un comercio, con `calificacion: { promedio, cantidad }` |
+| `GET` | `/api/comercios` | Lista comercios activos. Filtros: `categoria`, `buscar`, `orden`, `calificacion_min`, `abiertos`, `pagina`, `limite`. Cada uno trae `calificacion_promedio` y `calificacion_cantidad`, y `abierto_ahora` y `estado_horario` |
+| `GET` | `/api/comercios/:id` | Detalle de un comercio, con `calificacion: { promedio, cantidad }`, `abierto_ahora`, `estado_horario` y `horarios` (las franjas de la semana) |
 | `GET` | `/api/comercios/:id/calificaciones` | Las opiniones de un comercio (las que traen comentario) y su resumen. Ver [Calificaciones](#calificaciones-rol-cliente) |
 | `GET` | `/api/comercios/:id/productos` | Productos de un comercio. Filtros: `categoria`, `buscar` |
 | `GET` | `/api/productos` | Búsqueda global. Filtros: `buscar`, `categoria`, `comercioId`, `precioMin`, `precioMax` |
@@ -669,8 +681,8 @@ Los comercios traen `logo` y los productos `imagen`: el nombre del archivo, que 
 `/imagenes/<nombre>`, o `null` si no tienen. Ver
 [Imágenes](#imágenes--logo-del-comercio-y-fotos-de-los-productos).
 
-**Orden y calificación mínima.** `GET /api/comercios` y `GET /api/favoritos` aceptan dos parámetros
-más, porque arman la misma consulta (`services/catalogo.service.js`):
+**Orden, calificación mínima y abiertos.** `GET /api/comercios` y `GET /api/favoritos` aceptan tres
+parámetros más, porque arman la misma consulta (`services/catalogo.service.js`):
 
 - **`orden`**: `recomendados` (el de por defecto) o `nombre`. Cualquier otro valor da `400`
   "orden tiene que ser uno de: recomendados, nombre". El `ORDER BY` sale de un mapa fijo del código
@@ -685,6 +697,23 @@ más, porque arman la misma consulta (`services/catalogo.service.js`):
   Con el ajustado queda en 3,67 contra 4,73, y la duda se paga hasta que hay datos. Un comercio sin
   calificaciones vale 3, así que mientras nadie califique todos empatan y desempata el nombre: el
   orden de siempre. En pantalla se muestra el promedio común, nunca el ajustado.
+- **`abiertos`**: solo puede valer `1` ("solo los abiertos ahora"). Cualquier otra cosa da `400`
+  "abiertos solo puede valer 1": con `0` o `false` no queda claro si se piden los cerrados, y no se
+  adivina. Deja solo los comercios que **tienen horario cargado** y están abiertos: uno sin franjas no
+  pasa, porque no se sabe. Es un `EXISTS` dentro del mismo `WHERE` que el resto de los filtros, así que
+  `paginacion.total` lo cuenta.
+- **`abierto_ahora` y `estado_horario`** vienen en cada comercio (29/11). `abierto_ahora` es `true` si
+  alguna franja contiene el momento, `false` si no y `null` si el comercio no cargó franjas: sin franjas
+  no es ni abierto ni cerrado, queda "siempre abierto", sin cartel. `estado_horario` es el texto:
+  "Abierto · cierra a las 20:00", "Abierto · cierra a la medianoche", "Abre hoy a las 17:00", "Abre
+  mañana a las 09:00" o "Abre el lunes a las 09:00" (busca la próxima apertura hasta 7 días hacia
+  adelante). `abierto_ahora` sale del SQL (`abiertoAhoraSql`), para poder filtrar y ordenar con él, y el
+  texto de `estadoHorario` aplicado a las franjas de los comercios de esa página. Los dos usan **el mismo
+  momento**, calculado una vez por request, y el mismo criterio de bordes. Las reglas de las franjas, la
+  zona horaria y los límites están en [Horario de atención](#horario-de-atención--2911).
+- **"Recomendados" manda al final a los comercios cerrados ahora**: el criterio
+  `COALESCE(abierto_ahora, 1) DESC` va antes del promedio ajustado, así que los abiertos y los que no
+  tienen horario empatan y después decide el promedio. `orden=nombre` es alfabético y no mira el horario.
 - **El filtro compara el promedio de verdad, sin redondear** (`suma >= minimo × cantidad`, sin dividir):
   un comercio con 3,96 se ve como 4,0 pero no pasa "4 o más".
 - **El total cuenta lo mismo que la lista**: la lista y su `COUNT(*)` comparten un solo `FROM … WHERE`,
@@ -782,11 +811,11 @@ Los casos de prueba de cada endpoint están en `postman/backend-imagenes.js`.
 | Método | Ruta | Descripción |
 |---|---|---|
 | `POST` | `/api/carrito/agregar` | Suma un producto. Body: `{ id_producto, cantidad }`. Si ya estaba, se suma a lo que había |
-| `GET` | `/api/carrito/listar` | El carrito agrupado por comercio, con `subtotal_comercio`, `total_general` y `direccion_entrega_default` |
+| `GET` | `/api/carrito/listar` | El carrito agrupado por comercio, con `subtotal_comercio`, `total_general` y `direccion_entrega_default`. Cada comercio trae `abierto_ahora` y `estado_horario` |
 | `PATCH` | `/api/carrito/:id_producto` | Cambia la cantidad de un producto que ya está en el carrito. Body: `{ cantidad }`, la nueva y mayor a 0 |
 | `DELETE` | `/api/carrito/:id_producto` | Saca el producto del carrito |
 | `POST` | `/api/carrito/envio` | Cuánto cuesta el envío de cada pedido del carrito, antes de confirmar. Body opcional: `{ direccion_entrega }` |
-| `POST` | `/api/carrito/confirmar` | Crea un pedido por comercio, descuenta el stock y vacía el carrito. Body opcional: `{ direccion_entrega, metodo_pago }` |
+| `POST` | `/api/carrito/confirmar` | Crea un pedido por comercio, descuenta el stock y vacía el carrito. Body opcional: `{ direccion_entrega, metodo_pago, propina }`. `409` si algún comercio está cerrado ahora |
 
 - **Un pedido por comercio.** Cada comercio prepara y despacha lo suyo, así que el carrito se
   parte al confirmar: la respuesta trae `pedidos`, uno por comercio, con su distancia y su
@@ -799,10 +828,12 @@ Los casos de prueba de cada endpoint están en `postman/backend-imagenes.js`.
   porque cada pedido lo lleva un repartidor. Se guarda como una foto fija al confirmar, igual
   que la comisión.
 - **`pedidos.total` sigue siendo solo los productos.** Lo usan las ventas del comercio y las
-  estadísticas, y el envío no es plata del comercio. Lo que paga el cliente es
-  `total + costo_envio`, y las respuestas de pedidos lo traen ya sumado como `total_a_pagar`
-  (la suma la hace la base, donde dos `DECIMAL` suman exacto). Los pedidos de antes del 29/11
-  tienen `costo_envio = 0`.
+  estadísticas, y ni el envío ni la propina son plata del comercio. Lo que paga el cliente es
+  `total + costo_envio + propina`, y las respuestas de pedidos lo traen ya sumado como
+  `total_a_pagar`. La suma la hace la base, donde los `DECIMAL` suman exacto, y está en un solo
+  lugar: `totalAPagarSql` (`services/pedido.service.js`), que usan las nueve consultas que
+  devuelven ese número. Los pedidos de antes del 29/11 tienen `costo_envio = 0`, y los de antes
+  de la propina, `propina = 0`.
 - **`POST /carrito/envio` hace la misma cuenta que confirmar** (la fase 1,
   `calcularEnviosDelCarrito`): lo que se ve en el carrito y en el checkout es lo que se cobra.
   Responde `{ envios: [{ comercio_id, distancia_km, tiempo_estimado, costo_envio, origen_datos }],
@@ -812,7 +843,29 @@ Los casos de prueba de cada endpoint están en `postman/backend-imagenes.js`.
 - **`metodo_pago` en confirmar** es cómo eligió pagar el cliente en el checkout: `mercadopago`
   (por defecto, como antes), `tarjeta_credito` o `efectivo`. Cualquier otro valor da `400` y no
   se crea nada. Vale para todos los pedidos de la confirmación. Cada pedido de la respuesta trae
-  `metodo_pago`, `estado`, `total`, `costo_envio` y `total_a_pagar`.
+  `metodo_pago`, `estado`, `total`, `costo_envio`, `propina` y `total_a_pagar`.
+- **`propina` en confirmar** (29/11) es lo que el cliente le deja al repartidor: un **entero de
+  pesos, de 0 a 10000** (`PROPINA_MAXIMA`) que se le suma a **cada pedido** de la compra, porque
+  cada uno lo lleva un repartidor distinto. Sin decirla vale 0. El front ofrece "Sin propina",
+  $300, $500 y $1.000, pero el backend acepta cualquier entero del rango. Cualquier otra cosa
+  (`-1`, `1.5`, `"500"`, `null`, `true`, un arreglo o más de 10000) da `400` con "propina tiene que
+  ser un número entero de pesos, entre 0 y 10000": se valida antes de la fase 1, sin gastar una
+  llamada a Mapbox, y no crea nada (el carrito queda como estaba). Se guarda en `pedidos.propina`
+  como una foto fija, igual que el envío. **Va entera al repartidor**: no es del comercio ni de la
+  plataforma, y no forma parte de su `comision`.
+- Para una base que ya tiene datos: `scripts/migraciones/20261129_propina.sql`, que agrega
+  `pedidos.propina` (0 en los pedidos de antes). Sin ella, confirmar, pagar y todas las respuestas
+  de pedidos dan `500`, porque sus consultas leen esa columna.
+- **Un comercio cerrado no recibe pedidos** (29/11). Si algún comercio del carrito tiene horario
+  cargado y está cerrado ahora, confirmar contesta `409` "<Nombre> está cerrado ahora (abre mañana a
+  las 09:00). Podés dejar sus productos en el carrito y confirmar cuando abra, o sacarlos.", con
+  `comercios_cerrados: [{ comercio_id, comercio_nombre, estado_horario }]` (con varios cerrados, el
+  mensaje los nombra a todos). Se corta después de la fase 1 y antes de la transacción: no toca el
+  stock ni crea nada. El carrito se puede armar igual, y cotizar el envío (`POST /carrito/envio`)
+  tampoco se bloquea. Un comercio sin franjas nunca está cerrado, y un pedido que ya existe sigue su
+  curso aunque el comercio cierre, también uno en `pago_espera`: se puede pagar. `listar` trae
+  `abierto_ahora` y `estado_horario` en cada comercio, que son lo que usa el front. Ver
+  [Horario de atención](#horario-de-atención--2911).
 - **`direccion_entrega` en confirmar** es para una entrega suelta en otra dirección: se
   geocodifica pero no pisa la del perfil. Sin ella se usa la del perfil del cliente.
 - **El stock se valida al agregar, al cambiar la cantidad y al confirmar**, siempre con el
@@ -881,8 +934,11 @@ la notificación llega al webhook → el pedido avanza o se cancela.
   no es un "solo crédito" estricto: MercadoPago puede seguir ofreciendo el dinero en cuenta a quien
   tenga la sesión iniciada, y un "solo crédito" de verdad pediría Checkout API, o sea un formulario
   de tarjeta propio. **El número de la tarjeta nunca pasa por este backend**: lo carga el cliente en
-  la página de MercadoPago. El envío viaja en la preferencia como un ítem más ("Envío", una
-  unidad), porque MercadoPago cobra la suma de los ítems; con envío 0 no se agrega.
+  la página de MercadoPago. El envío y la propina viajan en la preferencia como ítems más
+  ("Envío" y "Propina para el repartidor", una unidad cada uno), porque MercadoPago cobra la suma
+  de los ítems; con 0 no se agregan (MercadoPago rechaza los ítems de precio 0). Si la propina no
+  viajara, MercadoPago cobraría menos de lo que el webhook espera y el pago se rechazaría por monto
+  inválido.
 - **`efectivo`** no espera ningún pago online. Al confirmar el carrito, el pedido nace en
   `pago_espera` y en la misma transacción pasa a `en_preparacion` (en la auditoría queda
   `"pago_espera -> en_preparacion: se paga en efectivo al recibirlo"`), con una fila en `pagos`
@@ -895,11 +951,14 @@ la notificación llega al webhook → el pedido avanza o se cancela.
     `fallido` ("no se cobró") y `reembolso_manual` es `false`, porque no hay devolución que hacer.
   - **No se paga ni se simula online** (`409`). Sin esa guarda, simular un pago aprobado "cobraba"
     el efectivo sin que el repartidor hubiera entregado nada.
-  - **El cliente no lo cancela solo**: esa vía es solo para `pago_espera`, y un pedido en efectivo
-    nunca está ahí. Después, la vía es un reclamo, igual que con un pedido pagado.
+  - **El cliente lo cancela durante los primeros minutos de preparación**, mientras ninguna
+    repartidora lo tome (ver [Ciclo de vida del pedido](#ciclo-de-vida-del-pedido--semana-7)):
+    como con el administrador, no se cobró nada, el pago pasa a `fallido` y no hay devolución que
+    hacer. Pasado ese plazo, o con una repartidora que ya lo tomó, la vía es un reclamo, igual que
+    con un pedido pagado.
   - **Orden de locks**: quien toca el pago de un pedido que ya existe lo bloquea antes que al
     pedido (`bloquearPagoDelPedido`), después del repartidor. Lo hacen la entrega y la
-    cancelación del administrador.
+    cancelación, tanto la del administrador como la del cliente.
 
 - **El webhook es la fuente de verdad**, no la respuesta de `/pagar`: cuando se crea la
   preferencia el pago todavía no existe.
@@ -909,7 +968,7 @@ la notificación llega al webhook → el pedido avanza o se cancela.
   podría mandar una aprobación falsa.
 - **Nunca se le cree al cuerpo de la notificación**: solo trae un id, y el estado y el
   monto reales se consultan contra la API. Si el monto no coincide con lo que había que pagar
-  (`total + costo_envio`, comparado al centavo), el pago queda `fallido` y el pedido no se libera.
+  (`total + costo_envio + propina`, comparado al centavo), el pago queda `fallido` y el pedido no se libera.
 - **Es idempotente**: MercadoPago reintenta las notificaciones, así que un pago que ya
   está en un estado terminal no vuelve a tocar nada. Sin esa guarda, un aviso repetido
   devolvería el stock dos veces.
@@ -937,13 +996,13 @@ Los casos de prueba están en `postman/backend-pagos.js`.
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| `GET` | `/api/pedido/listar` | Pedidos disponibles: pagados o en efectivo (`en_preparacion` o `preparado`) y sin repartidor, con su `estado`, `metodo_pago` y `total_a_pagar`. Filtros: `pagina`, `limite` |
+| `GET` | `/api/pedido/listar` | Pedidos disponibles: pagados o en efectivo (`en_preparacion` o `preparado`) y sin repartidor, con su `estado`, `metodo_pago`, `propina` y `total_a_pagar`. Filtros: `pagina`, `limite` |
 | `PATCH` | `/api/pedido/asignar/:idPedido` | Acepta el pedido: `repartidor_id`, `en_camino` y código de entrega |
 | `PATCH` | `/api/pedido/entrega/:idPedido` | Confirma la entrega. Body: `{ codigoPedido }` y, opcional, `{ latitud, longitud }`. Trae `cobrado_en_efectivo` |
 | `PATCH` | `/api/pedido/retiro/:idPedido` | "Ya retiré": el pedido salió del comercio. Body: `{ retirado: true }` (`false` lo deshace). Devuelve `retirado_en` |
 | `GET` | `/api/repartidor/disponibilidad` | `{ disponible, pedido_en_curso }` |
 | `PATCH` | `/api/repartidor/disponibilidad` | Entrar o salir de servicio. Body: `{ disponible }` |
-| `GET` | `/api/repartidor/entregas` | `en_curso` (el pedido en camino con direcciones, cliente, ítems, comisión y `retirado_en`), el historial paginado y `resumen` (entregas y comisión ganada). Filtros: `estado`, `pagina`, `limite` |
+| `GET` | `/api/repartidor/entregas` | `en_curso` (el pedido en camino con direcciones, cliente, ítems, comisión y `retirado_en`), el historial paginado y `resumen` (entregas, comisión ganada y `propinas` recibidas). Filtros: `estado`, `pagina`, `limite` |
 
 Cadena de middlewares: `verificarToken` → `verificarRol('repartidor')` → `resolverRepartidor`
 (busca el repartidor en la base y exige que el usuario siga activo).
@@ -957,6 +1016,11 @@ con ese código y vuelve a quedar disponible.
   traen `metodo_pago`, `costo_envio` y `total_a_pagar`: con `efectivo`, el repartidor ve cuánto
   tiene que cobrarle al cliente antes de tomar el pedido y mientras lo lleva. Al confirmar la
   entrega, ese cobro queda registrado (ver Pagos).
+- **Propina** (29/11). Esas mismas tres respuestas y cada entrega del historial traen `propina`, así
+  que el repartidor la ve **antes de tomar el pedido**. Va entera para él y no forma parte de su
+  `comision`. En efectivo, `total_a_pagar` ya la incluye: es lo que tiene que cobrarle al cliente.
+  El `resumen` de `/repartidor/entregas` suma `propinas`: lo que dejaron los pedidos **entregados**.
+  La de un pedido que se canceló no cuenta, aunque lo haya tenido en camino.
 - **Se puede tomar antes de que esté listo.** El repartidor acepta pedidos en
   `en_preparacion` o en `preparado`; el listado le dice cuál es cuál, para que decida si le
   conviene ir ya o esperar. Hasta la semana 13 solo se aceptaba `en_preparacion`, y un
@@ -1082,6 +1146,8 @@ Eventos que generan una notificación:
 | Repartidor asignado / en camino, con el código de entrega | Cliente |
 | Pedido entregado | Cliente |
 | Pedido cancelado por un administrador | Cliente, comercio y repartidor |
+| Pedido cancelado por el cliente en preparación ("no lo prepares") | Comercio |
+| Pedido cancelado por el cliente que ya estaba pagado online (`pago_a_devolver`) | Administradores (general) |
 | Reclamo nuevo | Administradores (general) |
 | Reclamo en revisión, resuelto o rechazado | Quien reclamó |
 | Pago aprobado de un pedido ya cancelado | Administradores (general) |
@@ -1205,6 +1271,7 @@ y desde cualquier estado no terminal -> cancelado
 | `en_preparacion` / `preparado` → `en_camino` | Un repartidor lo toma | `asignarPedidoARepartidor` |
 | `en_camino` → `entregado` | El repartidor, con el código del cliente | `confirmarEntregaPedido` |
 | `pago_espera` → `cancelado` | Pago rechazado, o el cliente antes de pagar | `aplicarResultadoPago`, `cancelarMiPedido` |
+| `en_preparacion` → `cancelado` | El cliente, en los primeros minutos y si ninguna repartidora lo tomó | `cancelarMiPedido` |
 | cualquiera no terminal → `cancelado` | Un administrador (CU24) | `cancelarPedidoAdmin` |
 
 - **Las reglas viven en un solo lugar:** `TRANSICIONES_PEDIDO` en
@@ -1218,10 +1285,44 @@ y desde cualquier estado no terminal -> cancelado
 - **Cancelar siempre devuelve el stock** (se descuenta al confirmar el carrito, no al pagar)
   y, si el pedido iba en camino, deja al repartidor disponible otra vez. No toca `pagos`: si
   ya estaba pagado, la devolución del dinero es manual.
-- **El cliente puede cancelar solo antes de pagar** (`PATCH /api/pedidos/:id/cancelar`). Sin
-  esto, un pedido que nunca se paga dejaba su stock reservado para siempre. Después de
-  pagar ya hay un comercio preparándolo: la vía es un reclamo, y lo cancela un
-  administrador.
+- **El cliente cancela su pedido** (`PATCH /api/pedidos/:id/cancelar`, con un `motivo` opcional)
+  en dos casos:
+  - **Esperando el pago** (`pago_espera`), sin límite de tiempo. Sin esto, un pedido que nunca se
+    paga dejaba su stock reservado para siempre.
+  - **En preparación, durante los primeros minutos** (29/11), si ninguna repartidora lo tomó y el
+    comercio no lo marcó listo. La ventana es `pedidos.cancelable_hasta`, una foto fija que pone
+    `cambiarEstadoPedido` cuando el pedido entra a `en_preparacion`: por ahí pasan el pago aprobado
+    y la confirmación en efectivo, así que ese único lugar cubre los dos caminos. Dura
+    `CANCELACION_MINUTOS` minutos (5 por defecto; un entero mayor que 0, si no vale 5). Es un
+    `DATETIME` y se compara siempre con `NOW()` dentro del SQL, así que no depende del reloj ni de
+    la zona horaria del backend. Los pedidos de antes de la migración quedan en `NULL`: no tienen
+    ventana, y cambiar la variable no toca los que ya tienen la suya.
+
+  Después de eso, o con una repartidora que ya lo tomó, la vía es un reclamo y lo cancela un
+  administrador (CU24).
+- **Qué se devuelve al cancelar el cliente.** El stock siempre vuelve. Si el pedido ya estaba
+  pagado online, el pago sigue `aprobado` y la devolución es manual, igual que cuando cancela un
+  administrador: la respuesta trae `reembolso_manual: true` ("Te vamos a devolver $X: lo gestiona
+  el equipo de ATuPuerta") y los administradores reciben un aviso `pago_a_devolver` con el monto
+  (productos, envío y propina). En efectivo no se cobró nada: el pago pasa a `fallido` y
+  `reembolso_manual` es `false`. Al comercio le llega "no lo prepares" si ya lo había recibido, o
+  sea desde que se pagó o se confirmó en efectivo: uno cancelado mientras esperaba el pago, para él
+  nunca existió.
+- **Cuándo da `409`**, siempre con la salida del reclamo: "Un repartidor ya tomó tu pedido" (está en
+  camino), "El comercio ya terminó de prepararlo" (preparado), "Pasaron los N minutos para
+  cancelarlo y el comercio ya lo está preparando" (venció la ventana, o el pedido no tiene) y un
+  pedido ya entregado o cancelado. Otro cliente recibe `403`, como siempre.
+- **Orden de locks y carreras.** Primero el pago (`bloquearPagoDelPedido`) y después el pedido con
+  `FOR UPDATE`, que ahora se lee con `repartidor_id` y `cancelable_hasta >= NOW()`: el orden del
+  proyecto (repartidores → pagos → pedidos → productos), sin repartidora que bloquear porque, si la
+  hubiera, el pedido ya no se cancela. Cancelar y que una repartidora lo tome a la vez son dos
+  transacciones sobre la misma fila de `pedidos`: la segunda espera, lee el pedido ya cambiado y
+  pierde con un `409`. Gana una sola, sin `500` ni deadlocks, y el doble clic sobre "Cancelar" tampoco
+  devuelve el stock dos veces. Antes de tomar los locks hay una lectura sin ellos, solo para el
+  `404` y el `403`: no hay por qué bloquear el pago de un pedido ajeno.
+- Para una base que ya tiene datos: `scripts/migraciones/20261129_cancelacion.sql`, que agrega
+  `pedidos.cancelable_hasta`. Sin ella dan `500` confirmar con efectivo, aprobar un pago (los dos
+  abren la ventana), el detalle de un pedido y repetirlo o cancelarlo.
 
 ### Perfiles — semana 3 (CU11, CU12, CU18)
 
@@ -1234,6 +1335,8 @@ y desde cualquier estado no terminal -> cancelado
 | `GET` / `PATCH` | `/api/comercio/perfil` | Comercio | `nombre`, `categoria`, `direccion`, `horario_atencion`. El `GET` trae también `logo` y `calificacion: { promedio, cantidad }` |
 | `PUT` | `/api/comercio/logo` | Comercio | Cambia el logo. `multipart/form-data`, campo `imagen` |
 | `DELETE` | `/api/comercio/logo` | Comercio | Quita el logo |
+| `GET` | `/api/comercio/horarios` | Comercio | Sus franjas y cómo está ahora: `{ franjas: [{ dia, abre, cierra }], estado: { abierto, texto } }` |
+| `PUT` | `/api/comercio/horarios` | Comercio | Reemplaza el horario entero. Body: `{ franjas }`. Contesta `{ mensaje: "Guardaste el horario", franjas, estado }`, o `400` con el motivo |
 | `GET` / `PATCH` | `/api/repartidor/perfil` | Repartidor | `tipo_vehiculo`, `patente`, `numero_licencia`. El `GET` trae también `calificacion: { promedio, cantidad }`, sobre lo que los clientes le pusieron a él |
 
 - El usuario sale siempre del token: no hay forma de pedir ni de tocar el perfil de otro.
@@ -1255,17 +1358,61 @@ y desde cualquier estado no terminal -> cancelado
   conservan sin la referencia al repartidor. La operación es irreversible
   (ver `eliminarCuentaDefinitivamente` en `services/usuario.service.js`).
 
+### Horario de atención — 29/11
+
+Las franjas son lo que decide si un comercio puede recibir pedidos. El texto libre `horario_atencion`
+("Lun a Vie 09:00-19:00") no cambia: es lo que lee el cliente, y el registro lo sigue pidiendo.
+
+- **Una franja es `{ dia, abre, cierra }`**: `dia` va de 1 (lunes) a 7 (domingo) y las horas son
+  `HH:MM`. `abre` va de 00:00 a 23:59 y `cierra`, de 00:01 a 24:00, y tiene que cerrar después de abrir.
+  La apertura entra y el cierre no: de 09:00 a 13:00 está abierto a las 09:00:00 y cerrado a las 13:00:00.
+- **Hasta dos franjas por día** (el horario cortado de la siesta), que pueden tocarse pero no
+  superponerse. Cada error de `validarFranjas` trae su propio mensaje en castellano, por ejemplo "El
+  martes tiene dos franjas que se superponen", y un `400` no cambia nada.
+- **No cruzan la medianoche.** De 20 a 2 se carga como 20:00–24:00 y 00:00–02:00 del día siguiente.
+  Es un límite a propósito: así un día es siempre un tramo del mismo día, y no hay que mirar el
+  anterior para saber si está abierto. Los feriados y los cierres por vacaciones quedan afuera.
+- **Guardar reemplaza.** `PUT` borra las franjas que había y vuelve a insertar, en una transacción que
+  primero bloquea la fila del comercio: dos guardados a la vez (el doble clic) se turnan en vez de
+  pelearse por los bloqueos del `DELETE` y del `INSERT`. Un arreglo vacío deja al comercio sin horario.
+- **Sin franjas, todo queda como siempre**: ni cartel de abierto o cerrado, y se le puede pedir en
+  cualquier momento. La semilla no trae franjas a propósito: si las trajera, `prueba-flujos.js`
+  fallaría de noche o un domingo, justo cuando la librería estaría cerrada.
+- **La hora es la de Argentina**, no la del servidor ni la de la base. `momentoLocal`
+  (`services/horario.service.js`) calcula el día y la hora con `Intl.DateTimeFormat` en `ZONA_HORARIA`
+  (por defecto `America/Argentina/Buenos_Aires`) y se los pasa a las consultas como parámetros: no usa
+  `NOW()`, que es la zona de MySQL (en XAMPP, la de la máquina). Un pedido a las 23:59 y un backend
+  corriendo con otro huso siguen usando el día y la hora de Argentina. Una zona que no existe en el
+  `.env` avisa por consola y usa la de Argentina.
+- **El SQL y el texto deciden lo mismo.** `abierto_ahora` (el catálogo filtra y ordena con él) sale de
+  `abiertoAhoraSql` y el texto, de `estadoHorario`; usan el mismo momento y el mismo criterio de bordes.
+- **Un comercio cerrado no recibe pedidos**: se puede mirar y armar el carrito, pero confirmar da
+  `409` (ver [Carrito](#carrito--cu05-cu06-rol-cliente)). Un pedido que ya existe sigue su curso aunque el comercio
+  cierre.
+- Para una base que ya tiene datos: `scripts/migraciones/20261129_horarios.sql`, que crea la tabla
+  (`CREATE TABLE IF NOT EXISTS`: se puede repetir). Sin ella dan `500` el catálogo, el detalle del
+  comercio, el carrito y confirmar.
+
+Las funciones puras se prueban solas en `scripts/prueba-horarios.js` (no necesita servidor), y el resto
+en la sección "Horarios" de `prueba-flujos.js`. Los casos a mano están en `postman/backend-horarios.js`.
+
 ### Historial y repetición — semana 12 (CU09, CU10, CU17)
 
 | Método | Ruta | Quién | Descripción |
 |---|---|---|---|
 | `GET` | `/api/pedidos` | Cliente | Historial propio. Filtros: `estado`, `desde`, `hasta` (AAAA-MM-DD), `pagina`, `limite`. Cada pedido trae `calificado` |
-| `GET` | `/api/pedidos/:id` | Cliente | Detalle: ítems, comercio, pago, repartidor y, si va en camino, el código de entrega. Trae `calificacion` (`null` si no lo calificó) y `se_puede_calificar` |
+| `GET` | `/api/pedidos/:id` | Cliente | Detalle: ítems, comercio, pago, repartidor y, si va en camino, el código de entrega. Trae `calificacion` (`null` si no lo calificó), `se_puede_calificar`, `se_puede_cancelar` y `segundos_para_cancelar` |
 | `POST` | `/api/pedidos/:id/repetir` | Cliente | Vuelve a cargar en el carrito los productos de un pedido anterior |
-| `PATCH` | `/api/pedidos/:id/cancelar` | Cliente | Cancela un pedido que todavía no pagó |
+| `PATCH` | `/api/pedidos/:id/cancelar` | Cliente | Cancela su pedido: esperando el pago, o en preparación durante los primeros minutos si ninguna repartidora lo tomó. Body opcional: `{ motivo }`. Trae `reembolso_manual` |
 | `GET` | `/api/comercio/ventas` | Comercio | Pedidos pagados del comercio + `resumen` (cantidad, entregados, cancelados, en curso, total vendido, ticket promedio). Mismos filtros |
 | `GET` | `/api/comercio/ventas/:id` | Comercio | Detalle de una venta propia |
 
+- **El detalle dice si se puede cancelar.** `se_puede_cancelar` es verdadero esperando el pago, o en
+  preparación sin repartidora y con tiempo todavía. `segundos_para_cancelar` son los que quedan,
+  calculados con el `NOW()` de la base: el front cuenta hacia atrás desde ese número y no con el reloj
+  del navegador, que puede estar corrido. Vale `null` si el pedido no está en preparación o no tiene
+  ventana (los de antes de la cancelación). Las reglas completas están en
+  [Ciclo de vida del pedido](#ciclo-de-vida-del-pedido--semana-7).
 - **Repetir suma, no reemplaza**: lo que el cliente ya tenía en el carrito se queda. Usa los
   precios de hoy (el carrito no guarda precio) e informa el anterior y el actual. Un
   producto o comercio dado de baja va a `omitidos`; si el stock no alcanza, se agrega lo

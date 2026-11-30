@@ -1,6 +1,6 @@
 const database = require('../database/database');
 const { esModoMock, crearPreferencia, consultarPago, validarFirmaWebhook } = require('../services/pago.service');
-const { cambiarEstadoPedido, restaurarStockPedido } = require('../services/pedido.service');
+const { cambiarEstadoPedido, restaurarStockPedido, totalAPagarSql } = require('../services/pedido.service');
 const { emitirEstadoDePedido } = require('../services/tiemporeal.service');
 const { obtenerIdValido } = require('../utils/validacion');
 const {
@@ -56,13 +56,14 @@ const LARGO_MAXIMO_MOTIVO = 255;
 // Sirve tanto con el pool como con una conexion de transaccion.
 // Devuelve { pedido } o { error: { codigo, mensaje } }
 //
-// total son los productos y total_a_pagar es lo que se le cobra al cliente: los productos
-// mas el envio. Los pedidos de antes del 29/11 tienen costo_envio 0, asi que para ellos
-// los dos valen lo mismo. La suma la hace la base: con DECIMAL no hay error de coma.
+// total son los productos y total_a_pagar es lo que se le cobra al cliente: los productos,
+// el envio y la propina. Los pedidos de antes del 29/11 tienen costo_envio y propina en 0,
+// asi que para ellos los dos valen lo mismo. La suma la hace la base (totalAPagarSql): con
+// DECIMAL no hay error de coma.
 const buscarPedidoDelCliente = async (conexion, pedidoId, clienteId) => {
     const [pedidos] = await conexion.query(
-        `SELECT id, cliente_id, comercio_id, estado, total, costo_envio,
-                (total + costo_envio) AS total_a_pagar, metodo_pago
+        `SELECT id, cliente_id, comercio_id, estado, total, costo_envio, propina,
+                ${totalAPagarSql()} AS total_a_pagar, metodo_pago
          FROM pedidos WHERE id = ?`,
         [pedidoId]
     );
@@ -179,7 +180,7 @@ const aplicarResultadoPago = async (connection, { pedidoId, estadoExterno, motiv
     // momento correcto para avisarle que tiene un pedido nuevo para preparar. Y el del
     // cliente, que se entera de como salio su pago (semana 11).
     const [pedidos] = await connection.query(
-        `SELECT p.id, p.estado, p.total, (p.total + p.costo_envio) AS total_a_pagar,
+        `SELECT p.id, p.estado, p.total, ${totalAPagarSql('p')} AS total_a_pagar,
                 co.usuario_id AS comercio_usuario_id,
                 co.nombre AS comercio_nombre,
                 cl.usuario_id AS cliente_usuario_id
@@ -404,6 +405,7 @@ const iniciarPago = async (req, res) => {
             pedidoId: id,
             items,
             costoEnvio: Number(pedido.costo_envio),
+            propina: Number(pedido.propina),
             metodo: pedido.metodo_pago
         });
 
@@ -614,6 +616,7 @@ const consultarPagoPedido = async (req, res) => {
                     metodo_pago: pedido.metodo_pago,
                     total: Number(pedido.total),
                     costo_envio: Number(pedido.costo_envio),
+                    propina: Number(pedido.propina),
                     total_a_pagar: Number(pedido.total_a_pagar)
                 }
             }

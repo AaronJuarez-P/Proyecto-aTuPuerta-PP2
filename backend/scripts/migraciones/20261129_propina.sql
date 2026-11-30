@@ -1,0 +1,23 @@
+-- =====================================================================
+-- Propina para el repartidor — para una base que YA tiene datos.
+--
+-- Si importás aTuPuerta.sql de cero no hace falta: ya trae esta columna.
+--
+-- Qué agrega:
+--   * pedidos.propina: lo que el cliente le deja al repartidor en el checkout
+--     (un entero de pesos, de 0 a 10000). Se le suma a cada pedido de la compra,
+--     porque cada uno lo lleva un repartidor distinto, y va ENTERA al repartidor:
+--     no es del comercio ni de la plataforma. Es una foto fija del momento de
+--     confirmar, igual que costo_envio.
+--
+--     pedidos.total NO cambia de significado (sigue siendo solo los productos: lo
+--     usan las ventas del comercio y las estadísticas). Lo que paga el cliente es
+--     total + costo_envio + propina, y la API lo devuelve ya sumado como
+--     total_a_pagar.
+--
+-- Los pedidos que ya existen no tienen propina, así que quedan en 0 (el DEFAULT).
+--
+-- Ejecutar una sola vez: el ALTER TABLE ... ADD falla si se repite.
+-- =====================================================================
+ALTER TABLE pedidos
+  ADD COLUMN propina DECIMAL(10,2) NOT NULL DEFAULT 0 AFTER costo_envio;

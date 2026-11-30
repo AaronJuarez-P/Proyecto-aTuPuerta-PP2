@@ -45,8 +45,10 @@ src/
     tiempoReal.js Socket.IO: seguir un pedido en vivo
   context/      sesión, carrito (contador del header), notificaciones (campanita) y avisos
   hooks/        useCarga (pedir datos con estado de carga y error), useFiltrosUrl
-                (filtros de los listados guardados en la URL) y useFavoritos (los
-                comercios favoritos del cliente y el corazón para guardarlos)
+                (filtros de los listados guardados en la URL), useFavoritos (los
+                comercios favoritos del cliente y el corazón para guardarlos) y
+                useCuentaRegresiva (los segundos que faltan para algo, contando desde
+                el número que da el backend)
   assets/       marca/: el isotipo en SVG, el pin y las líneas de velocidad sueltos (los
                 usa el CSS como máscara) y el logo original en PNG (solo de referencia, la
                 app no lo usa). ilustraciones/: la de la página 404
@@ -54,12 +56,14 @@ src/
                 MapaSeguimiento, FormularioReclamo, VerificarCorreo (el paso del código
                 al registrarse), SelectorImagen (elegir, cambiar o quitar el logo o una
                 foto), BotonFavorito (el corazón de favoritos), Estrellas (las
-                estrellas de una calificación y el selector para elegirlas) y Comunes
+                estrellas de una calificación y el selector para elegirlas),
+                EditorHorario (las franjas de atención del comercio) y Comunes
                 (Cargando, MensajeError, EstadoVacio,
                 IlustracionVacia, MiniaturaRubro, IconoRubro, EstadoBadge, Paginacion,
                 Modal, Confirmacion)
   utils/        formato (precios y fechas), estados, roles, categorías, notificaciones,
-                push, polilínea, documentos (CUIT y DNI, las mismas reglas del backend) e
+                push, polilínea, documentos (CUIT y DNI, las mismas reglas del backend),
+                horarios (los días de la semana y el resumen de las franjas) e
                 imagenes (la URL de una imagen, achicarla antes de subirla y el FormData)
   pages/        una carpeta por pantalla, con su .jsx y su .css
 public/
@@ -191,6 +195,79 @@ comercio o un repartidor. Una calificación se manda una sola vez y no se edita.
 - **Los selectores del CSS** de cada página que hablan de `span`, `strong` o `p` tienen que ser de hijo
   directo (`> span`) cuando conviven con `Estrellas`: sus estrellas y su número son `span` y `strong`, y
   una regla de descendiente los pintaría como el texto de la página.
+
+## Propina
+
+El cliente puede dejarle una propina al repartidor al confirmar la compra. Va entera para él.
+
+- **En el checkout** (`Checkout.jsx`), una tarjeta "03 · Propina para el repartidor" con cuatro
+  radios: "Sin propina" (el que viene elegido), $300, $500 y $1.000. El backend acepta cualquier
+  entero de 0 a 10000, pero la pantalla ofrece esas cuatro. Los radios están escondidos (los lee el
+  teclado y el lector de pantalla) y el elegido se marca con el borde y el fondo; a 375 px pasan a
+  dos columnas.
+- **Es por cada pedido.** Una compra con productos de dos comercios son dos pedidos con dos
+  repartidores, así que la propina se le suma a cada uno: el resumen dice "Propina (2 pedidos)" con
+  el doble, y el "Total a pagar" también. Lo que se manda es el monto de un pedido
+  (`confirmar({ direccionEntrega, metodoPago, propina })`).
+- **Después de confirmar**, `total_a_pagar` ya viene con la propina sumada, así que no hay que
+  calcular nada: la pantalla de éxito ("Pagás $X" en efectivo), el botón "Pagar $X" y el detalle del
+  pedido (que suma la línea "Propina para el repartidor") solo muestran lo que dice el backend.
+- **El repartidor** la ve antes de tomar el pedido ("Ganás $612 + $500 de propina"), la cobra al
+  entregar (el aviso dice "Sumaste $612 + $500 de propina", y en efectivo "Cobraste $X", que ya la
+  incluye) y la suma en la tarjeta "Propinas" del resumen. El administrador la ve en la fila
+  "Propina" del detalle del pedido.
+
+## Cancelar un pedido
+
+El cliente cancela desde el detalle del pedido (`Pedido.jsx`) en dos casos, y la pantalla se guía por
+lo que dice el backend (`se_puede_cancelar` y `segundos_para_cancelar`), sin repetir sus reglas.
+
+- **Esperando el pago**: el botón "Cancelar pedido" está en la tarjeta "Falta el pago", sin límite de
+  tiempo.
+- **En preparación, los primeros minutos**: aparece la tarjeta "¿Te arrepentiste?" ("Podés cancelarlo
+  durante 4:59 más, mientras ningún repartidor lo tome"). Se ve mientras el pedido está en
+  preparación, `se_puede_cancelar` es verdadero y la cuenta es mayor que 0. Cuando llega a 0 desaparece
+  sola, y si una repartidora lo toma, el cambio de estado llega en vivo, el detalle se recarga y la
+  tarjeta también se va.
+- **`useCuentaRegresiva(segundos)`** devuelve los que faltan (o `null` si no hay cuenta). Cuenta desde
+  el número del backend, que sale del reloj de la base, y no desde la hora del navegador, que puede
+  estar corrida; del navegador solo usa `performance.now()` para medir cuánto pasó, y lo hace por
+  diferencia y no sumando un segundo por cada tick, porque una pestaña en segundo plano frena los
+  intervalos. Vuelve a arrancar con cada número nuevo: es lo que pasa al recargar el detalle.
+- **El modal de confirmación cambia según el caso**: esperando el pago, "Todavía no lo pagaste…"; ya
+  pagado online, "Ya lo pagaste: te devolvemos $X. La devolución la gestiona el equipo de ATuPuerta."
+  (y el aviso de después repite lo mismo); en efectivo, "No se te cobra nada.". Si el plazo se vence
+  con el modal abierto, el backend contesta `409`: el aviso explica que pasó el tiempo, el modal se
+  cierra y el detalle se recarga ya sin la tarjeta.
+
+## Horario de atención
+
+Un comercio carga franjas por día y, fuera de horario, el cliente lo puede mirar y armar el carrito, pero
+no confirmar. Las reglas las aplica el backend (`services/horario.service.js`): el front muestra lo que
+dice y no repite ninguna cuenta de horas.
+
+- **`EditorHorario`** es la tarjeta "Horario de atención" del perfil del comercio (`Perfil.jsx`): un
+  renglón por día que está "Cerrado" o tiene una o dos franjas (`<input type="time">`), con "Agregar
+  franja" y "Guardar horario". Arriba dice cómo está AHORA ("Ahora: Abierto · cierra a las 20:00"), calculado
+  por el backend con la hora de Argentina, y abajo aclara que el texto de "Mi comercio" es el que leen los
+  clientes y que este horario decide si le pueden pedir. Guardar manda el horario entero (reemplaza), y el
+  aviso de un `400` (por ejemplo, dos franjas superpuestas) se muestra tal cual. El botón está desactivado
+  mientras no haya cambios.
+- **`<input type="time">` no sabe decir 24:00**: el máximo es 23:59 y la medianoche es 00:00. Por eso un
+  cierre de 24:00 se muestra como 00:00, y un cierre de 00:00 se manda como 24:00 ("hasta la
+  medianoche"). Una franja nunca cierra a las 00:00 del mismo día que abre, así que 00:00 como cierre solo
+  puede querer decir medianoche.
+- **El catálogo** (`Comercios.jsx`): cada tarjeta de un comercio con horario trae una etiqueta, verde
+  ("Abierto · cierra a las 20:00") o gris ("Cerrado · Abre mañana a las 09:00"). Un comercio sin horario no
+  trae ninguna. El chip "Abiertos ahora" (`?abiertos=1`, como el resto de los filtros de la URL) deja solo
+  los que tienen horario y están abiertos, y "Recomendados" ya manda al final a los cerrados.
+- **El comercio** (`Comercio.jsx`): si está cerrado, "Cerrado ahora · abre mañana a las 09:00. Podés armar tu
+  carrito y confirmarlo cuando abra.", y la lista de la semana (`resumenDeLaSemana`, en `utils/horarios.js`).
+- **El carrito** (`Carrito.jsx`): cada comercio cerrado lleva su aviso, y "Continuar con el pedido" queda
+  desactivado con "Sacá los productos de los comercios cerrados o esperá a que abran." Si el comercio cierra
+  entre el carrito y el checkout, el `409` del backend aparece en el checkout con su "Revisar el carrito".
+- Los datos nuevos (`abierto_ahora`, `estado_horario`, `horarios`) se leen sin suponer que están: con un
+  backend que todavía no los manda, las pantallas se ven sin horario en vez de romperse.
 
 ## Sesión
 

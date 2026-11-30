@@ -7,10 +7,15 @@ import { pedir } from './cliente'
 export const listarMisPedidos = (filtros = {}) => pedir('/pedidos', { query: filtros })
 
 // -> { pedido: { ..., items, pago, codigo_entrega (solo en_camino), repartidor, calificacion (null si
-//      no lo calificó), se_puede_calificar (entregado y sin calificar), ... } }
+//      no lo calificó), se_puede_calificar (entregado y sin calificar), se_puede_cancelar,
+//      segundos_para_cancelar (los que le quedan en preparación, o null), ... } }
 export const obtenerMiPedido = (id) => pedir(`/pedidos/${id}`)
 
-// Solo en pago_espera: después de pagar la vía es un reclamo
+// Se cancela esperando el pago (sin límite de tiempo) o en preparación, durante los primeros
+// minutos, mientras ninguna repartidora lo tome y el comercio no lo marque listo (el detalle lo
+// dice con se_puede_cancelar). Después la vía es un reclamo. Si ya estaba pagado online, la
+// devolución es manual.
+// -> { mensaje, pedido: { id, estado, estado_anterior }, reembolso_manual }
 export const cancelarMiPedido = (id) => pedir(`/pedidos/${id}/cancelar`, { metodo: 'PATCH' })
 
 // Vuelve a cargar sus productos en el carrito -> { agregados, omitidos, mensaje }

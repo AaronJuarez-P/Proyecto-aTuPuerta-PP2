@@ -800,6 +800,118 @@
           }
         },
         {
+          "name": "Horario de atención del comercio",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_libreria}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/comercio/horarios",
+            "description": "Las franjas del comercio y cómo está ahora: { franjas: [{ dia, abre, cierra }], estado: { abierto, texto } }. dia va de 1 (lunes) a 7 (domingo) y las horas son HH:MM (cierra puede ser 24:00). Sin franjas, franjas es [] y el estado es { abierto: null, texto: null }: el comercio no tiene horario y se le puede pedir siempre. La semilla no trae franjas."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const datos = pm.response.json().datos;",
+                  "pm.test(\"es 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"trae las franjas y el estado\", () => { pm.expect(datos.franjas).to.be.an(\"array\"); pm.expect(datos.estado).to.have.property(\"abierto\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Guardar el horario del comercio (siempre abierto)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_libreria}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/comercio/horarios",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"franjas\": [\n    {\n      \"dia\": 1,\n      \"abre\": \"00:00\",\n      \"cierra\": \"24:00\"\n    },\n    {\n      \"dia\": 2,\n      \"abre\": \"00:00\",\n      \"cierra\": \"24:00\"\n    },\n    {\n      \"dia\": 3,\n      \"abre\": \"00:00\",\n      \"cierra\": \"24:00\"\n    },\n    {\n      \"dia\": 4,\n      \"abre\": \"00:00\",\n      \"cierra\": \"24:00\"\n    },\n    {\n      \"dia\": 5,\n      \"abre\": \"00:00\",\n      \"cierra\": \"24:00\"\n    },\n    {\n      \"dia\": 6,\n      \"abre\": \"00:00\",\n      \"cierra\": \"24:00\"\n    },\n    {\n      \"dia\": 7,\n      \"abre\": \"00:00\",\n      \"cierra\": \"24:00\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "REEMPLAZA el horario entero: borra las franjas que había y guarda las nuevas, en una transacción. Este ejemplo deja al comercio abierto los siete días, de 00:00 a 24:00, para no cambiar lo que sigue en una corrida de toda la colección. Para un horario cortado: dos franjas por día como { \"dia\": 1, \"abre\": \"09:00\", \"cierra\": \"13:00\" } y { \"dia\": 1, \"abre\": \"17:00\", \"cierra\": \"21:00\" }. Hasta dos franjas por día, sin superponerse, y no cruzan la medianoche (de 20 a 2 se carga como 20:00-24:00 y 00:00-02:00 del día siguiente). Un dato que no sirve da 400 con el motivo en castellano (\"El martes tiene dos franjas que se superponen\") y no cambia nada. La hora que se compara es la de Argentina."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const datos = pm.response.json().datos;",
+                  "pm.test(\"es 200 y dice que se guardó\", () => { pm.response.to.have.status(200); pm.expect(datos.mensaje).to.eql(\"Guardaste el horario\"); });",
+                  "pm.test(\"guardó las siete franjas y está abierto\", () => { pm.expect(datos.franjas.length).to.eql(7); pm.expect(datos.estado.abierto).to.eql(true); pm.expect(datos.estado.texto).to.eql(\"Abierto · cierra a la medianoche\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Quitar el horario del comercio",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_libreria}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/comercio/horarios",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"franjas\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Un arreglo vacío deja al comercio sin horario: vuelve a ser ni abierto ni cerrado (abierto_ahora y estado_horario en null) y se le puede pedir en cualquier momento. Va después del ejemplo anterior para que una corrida de toda la colección no deje franjas cargadas."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const datos = pm.response.json().datos;",
+                  "pm.test(\"es 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"sin franjas ni estado\", () => { pm.expect(datos.franjas.length).to.eql(0); pm.expect(datos.estado.abierto).to.eql(null); pm.expect(datos.estado.texto).to.eql(null); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Perfil del repartidor",
           "request": {
             "method": "GET",
@@ -882,6 +994,28 @@
             "url": "{{baseUrl}}/comercios?calificacion_min=4",
             "description": "`calificacion_min` es un entero de 1 a 5 y se compara con el promedio de verdad, sin redondear: un 3,96 se ve como 4,0 pero no pasa. Los comercios sin calificaciones no pasan ningún valor. `paginacion.total` cuenta los que pasan el filtro."
           }
+        },
+        {
+          "name": "Explorar comercios: solo los abiertos ahora",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/comercios?abiertos=1",
+            "description": "abiertos solo puede valer 1 (con otro valor da 400 \"abiertos solo puede valer 1\"). Deja solo los comercios que tienen horario cargado y están abiertos ahora: uno sin franjas no pasa, porque no se sabe. Con la semilla (sin horarios) la lista viene vacía. paginacion.total cuenta lo mismo que la lista. Cada comercio trae abierto_ahora (true, false o null) y estado_horario (\"Abierto · cierra a las 20:00\", \"Abre mañana a las 09:00\"...). \"Recomendados\" manda al final a los cerrados."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const datos = pm.response.json().datos;",
+                  "pm.test(\"es 200 y el total cuenta lo mismo que la lista\", () => { pm.response.to.have.status(200); pm.expect(datos.paginacion.total).to.eql(datos.comercios.length); });",
+                  "pm.test(\"todos los que trae están abiertos\", () => pm.expect(datos.comercios.every((c) => c.abierto_ahora === true)).to.eql(true));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Detalle de un comercio",
@@ -1267,6 +1401,122 @@
                   "    pm.collectionVariables.set(\"pedido_efectivo\", datos.pedidos[0].pedidoId);",
                   "}",
                   "pm.test(\"el pedido sale en preparación\", () => pm.expect(datos.pedidos[0].estado).to.eql(\"en_preparacion\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Agregar un cuaderno para probar la propina",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_maria}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/carrito/agregar",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id_producto\": 4,\n  \"cantidad\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Los dos pedidos que siguen necesitan algo en el carrito: confirmar lo vacía."
+          }
+        },
+        {
+          "name": "Confirmar con una propina que no vale",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_maria}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/carrito/confirmar",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"propina\": -1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "La propina es un entero de pesos de 0 a 10000. Cualquier otra cosa (-1, 1.5, \"500\", null, true, un arreglo o 10001) da 400 y no crea nada: el carrito queda como estaba, para confirmarlo en el pedido que sigue."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"da 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"explica qué vale\", () => pm.expect(pm.response.json().datos.mensaje).to.eql(\"propina tiene que ser un número entero de pesos, entre 0 y 10000\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Confirmar el carrito con propina",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{token_maria}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/carrito/confirmar",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"metodo_pago\": \"mercadopago\",\n  \"propina\": 500\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "La propina se le suma a cada pedido de la compra y va entera al repartidor: total_a_pagar = total + costo_envio + propina. total sigue siendo solo los productos (es lo que ve el comercio en sus ventas). Sin decirla vale 0. El repartidor la ve en GET /pedido/listar antes de tomar el pedido, y se suma a su resumen de /repartidor/entregas cuando lo entrega."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const datos = pm.response.json().datos;",
+                  "pm.test(\"es 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"el pedido guarda la propina\", () => pm.expect(datos.pedidos[0].propina).to.eql(500));",
+                  "pm.test(\"total_a_pagar suma los productos, el envío y la propina\", () => {",
+                  "    const p = datos.pedidos[0];",
+                  "    pm.expect(Math.abs(p.total_a_pagar - (p.total + p.costo_envio + 500))).to.be.below(0.005);",
+                  "});"
                 ]
               }
             }
@@ -1826,7 +2076,7 @@
                 }
               }
             },
-            "description": "Solo en pago_espera. Devuelve el stock."
+            "description": "El cliente cancela su pedido en dos casos: esperando el pago (como este pedido, sin límite de tiempo) y en preparación, durante los primeros minutos (CANCELACION_MINUTOS, 5 por defecto), mientras ninguna repartidora lo tome y el comercio no lo marque listo. Devuelve el stock. Si ya estaba pagado online, la devolución es manual: la respuesta trae reembolso_manual: true y los administradores reciben un aviso; en efectivo no se cobró nada y el pago pasa a fallido. GET /pedidos/:id dice si se puede (se_puede_cancelar) y cuántos segundos quedan (segundos_para_cancelar). Pasado el plazo, o con una repartidora que ya lo tomó, da 409 y la vía es un reclamo. Body opcional: { \"motivo\": \"...\" }."
           }
         }
       ]

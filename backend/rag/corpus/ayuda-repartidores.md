@@ -20,7 +20,7 @@ Cuando tomás un pedido, el interruptor pasa a "Con un pedido en camino" y no po
 
 Como repartidor en servicio, en "Mis entregas" aparece la lista "Pedidos disponibles": son pedidos ya pagados, o pedidos en efectivo, que esperan un repartidor. Cada uno muestra el comercio y su dirección, el recorrido en kilómetros y minutos, cuánto ganás y si está "Listo para retirar" o "El comercio lo está preparando". Si el pedido se paga en efectivo, también ves "Cobrás en efectivo" con el monto que le tenés que cobrar al cliente. La dirección de entrega la ves recién al tomarlo.
 
-Tocá "Tomar pedido →" en el que quieras. Si otro repartidor lo tomó un instante antes, la app te avisa que ya no está disponible y elegís otro. Con el pedido en curso, tocá "📍 Compartir mi ubicación" para ver la ruta y para que el cliente te siga en el mapa.
+Tocá "Tomar pedido →" en el que quieras. Si otro repartidor lo tomó un instante antes, o si el cliente lo canceló, la app te avisa que ya no está disponible y elegís otro. Con el pedido en curso, tocá "📍 Compartir mi ubicación" para ver la ruta y para que el cliente te siga en el mapa.
 
 ## ¿Qué hago cuando retiro el pedido del comercio?
 
@@ -36,9 +36,9 @@ Si el código es correcto, el pedido pasa a "Entregado", se suma tu comisión y 
 
 ## ¿Cuánto gano por cada entrega?
 
-Como repartidor, por cada entrega cobrás una comisión que la app calcula cuando el cliente confirma el pedido, según la distancia del comercio a la dirección del cliente. Con la configuración actual son $500 fijos más $80 por kilómetro: por ejemplo, un recorrido de 3 km paga $740. Esa comisión es lo que el cliente paga de envío, redondeado al peso.
+Como repartidor, por cada entrega cobrás una comisión que la app calcula cuando el cliente confirma el pedido, según la distancia del comercio a la dirección del cliente. Con la configuración actual son $500 fijos más $80 por kilómetro: por ejemplo, un recorrido de 3 km paga $740. Esa comisión es lo que el cliente paga de envío, redondeado al peso. Además, el cliente puede dejarte una propina: va entera para vos y se suma aparte de la comisión.
 
-Antes de tomar un pedido ves cuánta plata ganás con él ("💰 Ganás"), así que podés elegir. Lo que llevás ganado aparece en tu panel, en "Ganado en comisiones".
+Antes de tomar un pedido ves cuánta plata ganás con él ("💰 Ganás"): la comisión y, si el cliente dejó propina, "+ $500 de propina" al lado, así que podés elegir. Lo que llevás ganado aparece en tu panel, en "Ganado en comisiones", y las propinas de tus pedidos entregados en "Propinas"; la de un pedido que se cancela no cuenta. Si el pedido es en efectivo, lo que le tenés que cobrar al cliente ya incluye la propina.
 
 ## ¿Dónde veo mis entregas y lo que gané?
 

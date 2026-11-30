@@ -8,6 +8,7 @@ const {
 const { registrarUbicacion } = require('../services/ubicacion.service');
 const { emitirUbicacionDePedido } = require('../services/tiemporeal.service');
 const { resumenRepartidor } = require('../services/calificacion.service');
+const { totalAPagarSql } = require('../services/pedido.service');
 const { obtenerLatitudValida, obtenerLongitudValida, obtenerTextoValido, obtenerTextoQuery } = require('../utils/validacion');
 const { obtenerPaginacion } = require('../utils/paginacion');
 
@@ -413,7 +414,7 @@ const ESTADOS_ENTREGA = ['en_camino', 'entregado', 'cancelado'];
 // seguimiento).
 const SELECT_ENTREGA = `
     SELECT pe.id, pe.estado, pe.direccion_entrega, pe.distancia_km, pe.tiempo_estimado,
-           pe.comision, pe.total, pe.costo_envio, (pe.total + pe.costo_envio) AS total_a_pagar,
+           pe.comision, pe.total, pe.costo_envio, pe.propina, ${totalAPagarSql('pe')} AS total_a_pagar,
            pe.metodo_pago, pe.motivo_cancelacion, pe.retirado_en, pe.created_at, pe.updated_at,
            co.nombre AS comercio, co.direccion AS direccion_comercio,
            uc.nombre AS cliente,
@@ -432,6 +433,7 @@ const normalizarEntrega = (entrega) => ({
     comision: Number(entrega.comision),
     total: Number(entrega.total),
     costo_envio: Number(entrega.costo_envio),
+    propina: Number(entrega.propina),
     total_a_pagar: Number(entrega.total_a_pagar),
     cantidad_productos: Number(entrega.cantidad_productos)
 });
@@ -447,7 +449,9 @@ const normalizarEntrega = (entrega) => ({
 //   controlar lo que retira), o null.
 // - entregas: el historial paginado. Filtros: estado (en_camino | entregado |
 //   cancelado), pagina y limite.
-// - resumen: entregas hechas y comision ganada, sobre todos sus pedidos.
+// - resumen: entregas hechas, comision ganada y propinas recibidas, sobre todos sus pedidos.
+//   Las propinas son las de los pedidos entregados: una propina de un pedido que se
+//   cancelo no es de nadie, aunque el repartidor lo haya tenido en camino.
 const listarMisEntregas = async (req, res) => {
     try {
         const estado = obtenerTextoQuery(req.query.estado);
@@ -504,7 +508,8 @@ const listarMisEntregas = async (req, res) => {
 
         const [resumen] = await database.query(
             `SELECT COALESCE(SUM(estado = 'entregado'), 0) AS entregados,
-                    COALESCE(SUM(CASE WHEN estado = 'entregado' THEN comision ELSE 0 END), 0) AS comisiones
+                    COALESCE(SUM(CASE WHEN estado = 'entregado' THEN comision ELSE 0 END), 0) AS comisiones,
+                    COALESCE(SUM(CASE WHEN estado = 'entregado' THEN propina ELSE 0 END), 0) AS propinas
              FROM pedidos
              WHERE repartidor_id = ?`,
             [req.repartidorId]
@@ -518,7 +523,8 @@ const listarMisEntregas = async (req, res) => {
                 entregas: entregas.map(normalizarEntrega),
                 resumen: {
                     entregados: Number(resumen[0].entregados),
-                    comisiones: Number(resumen[0].comisiones)
+                    comisiones: Number(resumen[0].comisiones),
+                    propinas: Number(resumen[0].propinas)
                 },
                 paginacion: { pagina, limite, total: total[0].cantidad }
             }

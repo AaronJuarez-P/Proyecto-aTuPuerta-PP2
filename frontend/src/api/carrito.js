@@ -31,13 +31,16 @@ export const cotizarEnvio = (direccionEntrega) =>
 // Crea un pedido por comercio. Sin dirección usa la del perfil del cliente. metodoPago es
 // cómo eligió pagar ('tarjeta_credito', 'mercadopago' o 'efectivo'); sin él, MercadoPago.
 // Con efectivo el pedido sale directo a preparación: no espera ningún pago.
+// propina es un entero de pesos (de 0 a 10000) que se le suma a CADA pedido de la compra y
+// va entera al repartidor; sin ella, 0.
 // -> { pedidos: [{ pedidoId, comercioId, comercio, metodo_pago, estado, total, costo_envio,
-//      total_a_pagar, distancia_km, tiempo_estimado, ... }] }
-export const confirmarCarrito = ({ direccionEntrega, metodoPago } = {}) =>
+//      propina, total_a_pagar, distancia_km, tiempo_estimado, ... }] }
+export const confirmarCarrito = ({ direccionEntrega, metodoPago, propina } = {}) =>
   pedir('/carrito/confirmar', {
     metodo: 'POST',
     body: {
       ...(direccionEntrega && { direccion_entrega: direccionEntrega }),
       ...(metodoPago && { metodo_pago: metodoPago }),
+      ...(typeof propina === 'number' && { propina }),
     },
   })

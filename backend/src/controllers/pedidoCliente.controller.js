@@ -5,8 +5,16 @@ const {
     obtenerTextoQuery,
     obtenerFechaQuery
 } = require('../utils/validacion');
-const { ESTADOS_PEDIDO, cancelarPedido } = require('../services/pedido.service');
+const {
+    ESTADOS_PEDIDO,
+    MINUTOS_PARA_CANCELAR,
+    cancelarPedido,
+    bloquearPagoDelPedido,
+    anularCobroEfectivo,
+    totalAPagarSql
+} = require('../services/pedido.service');
 const { emitirEstadoDePedido } = require('../services/tiemporeal.service');
+const { enviarNotificaciones, enviarNotificacionRol } = require('./notificaciones.controller');
 
 // El lado CLIENTE de los pedidos (semanas 7 y 12). Mismo criterio que
 // seguimiento.routes.js: pedido.controller.js es entero del lado repartidor, y mezclar
@@ -24,9 +32,16 @@ const responderError = (res, codigo, mensaje, extra = {}) => {
 
 // Mismo "es tuyo o 403" que buscarPedidoDelCliente en pago.controller.js, con los
 // mismos textos: el cliente ya conoce esos mensajes.
+//
+// repartidor_id y en_plazo son lo que hace falta para decidir si se puede cancelar (ver
+// cancelarMiPedido). en_plazo se calcula en la base, con su NOW(): la ventana
+// (pedidos.cancelable_hasta) la escribio la misma base, asi que la comparacion no depende
+// del reloj ni de la zona horaria del backend. Vale NULL si el pedido no tiene ventana.
 const buscarPedidoPropio = async (conexion, pedidoId, clienteId, { bloquear = false } = {}) => {
     const [pedidos] = await conexion.query(
-        `SELECT id, cliente_id, estado, metodo_pago FROM pedidos WHERE id = ? ${bloquear ? 'FOR UPDATE' : ''}`,
+        `SELECT id, cliente_id, estado, metodo_pago, repartidor_id,
+                cancelable_hasta >= NOW() AS en_plazo
+         FROM pedidos WHERE id = ? ${bloquear ? 'FOR UPDATE' : ''}`,
         [pedidoId]
     );
 
@@ -95,8 +110,8 @@ const listarMisPedidos = async (req, res) => {
         );
 
         const [pedidos] = await database.query(
-            `SELECT pe.id, pe.estado, pe.metodo_pago, pe.total, pe.costo_envio,
-                    (pe.total + pe.costo_envio) AS total_a_pagar,
+            `SELECT pe.id, pe.estado, pe.metodo_pago, pe.total, pe.costo_envio, pe.propina,
+                    ${totalAPagarSql('pe')} AS total_a_pagar,
                     pe.direccion_entrega, pe.motivo_cancelacion,
                     pe.created_at, pe.updated_at,
                     co.id AS comercio_id, co.nombre AS comercio,
@@ -120,6 +135,7 @@ const listarMisPedidos = async (req, res) => {
                     ...pedido,
                     total: Number(pedido.total),
                     costo_envio: Number(pedido.costo_envio),
+                    propina: Number(pedido.propina),
                     total_a_pagar: Number(pedido.total_a_pagar),
                     cantidad_productos: Number(pedido.cantidad_productos),
                     // El front ofrece "Calificalo" solo en los entregados que todavia no lo estan
@@ -148,10 +164,13 @@ const obtenerMiPedido = async (req, res) => {
         }
 
         const [pedidos] = await database.query(
-            `SELECT pe.id, pe.cliente_id, pe.estado, pe.metodo_pago, pe.total, pe.costo_envio,
-                    (pe.total + pe.costo_envio) AS total_a_pagar, pe.direccion_entrega, pe.codigo,
+            `SELECT pe.id, pe.cliente_id, pe.estado, pe.metodo_pago, pe.total, pe.costo_envio, pe.propina,
+                    ${totalAPagarSql('pe')} AS total_a_pagar, pe.direccion_entrega, pe.codigo,
                     pe.motivo_cancelacion, pe.distancia_km, pe.tiempo_estimado,
-                    pe.created_at, pe.updated_at,
+                    pe.created_at, pe.updated_at, pe.repartidor_id,
+                    CASE WHEN pe.estado = 'en_preparacion'
+                         THEN GREATEST(TIMESTAMPDIFF(SECOND, NOW(), pe.cancelable_hasta), 0)
+                    END AS segundos_para_cancelar,
                     co.id AS comercio_id, co.nombre AS comercio, co.direccion AS direccion_comercio,
                     ur.nombre AS repartidor, re.tipo_vehiculo
              FROM pedidos pe
@@ -166,11 +185,22 @@ const obtenerMiPedido = async (req, res) => {
             return responderError(res, 404, "Pedido no encontrado");
         }
 
-        const { cliente_id, codigo, ...pedido } = pedidos[0];
+        const { cliente_id, codigo, repartidor_id, segundos_para_cancelar, ...pedido } = pedidos[0];
 
         if (cliente_id !== req.clienteId) {
             return responderError(res, 403, "Ese pedido no es tuyo");
         }
+
+        // Cuanto le queda para cancelarlo, calculado por la base con su NOW(): el front cuenta
+        // hacia atras desde este numero y no con el reloj del navegador, que puede estar
+        // corrido. Solo tiene sentido en preparacion; null si el pedido no tiene ventana (los de
+        // antes de la cancelacion) o ya no esta ahi.
+        const segundosParaCancelar = segundos_para_cancelar === null ? null : Number(segundos_para_cancelar);
+
+        // Lo mismo que decide cancelarMiPedido: esperando el pago siempre; en preparacion solo
+        // si ninguna repartidora lo tomo y todavia queda tiempo
+        const sePuedeCancelar = pedido.estado === 'pago_espera' ||
+            (pedido.estado === 'en_preparacion' && repartidor_id === null && segundosParaCancelar > 0);
 
         // imagen es la foto de hoy del producto, no la del momento de la compra: el pedido
         // guarda el precio, pero una foto no cambia lo que se compro
@@ -209,9 +239,12 @@ const obtenerMiPedido = async (req, res) => {
                     ...pedido,
                     total: Number(pedido.total),
                     costo_envio: Number(pedido.costo_envio),
+                    propina: Number(pedido.propina),
                     total_a_pagar: Number(pedido.total_a_pagar),
                     distancia_km: Number(pedido.distancia_km),
                     codigo_entrega: pedido.estado === 'en_camino' ? codigo : null,
+                    segundos_para_cancelar: segundosParaCancelar,
+                    se_puede_cancelar: sePuedeCancelar,
                     calificacion,
                     se_puede_calificar: pedido.estado === 'entregado' && calificacion === null,
                     items: items.map((item) => ({
@@ -419,16 +452,55 @@ const repetirPedido = async (req, res) => {
 };
 
 // ---------------------------------------------------------------------------
-// Semana 7 - El cliente cancela un pedido que todavia no pago
+// Semana 7 y 29/11 - El cliente cancela su pedido
 // ---------------------------------------------------------------------------
+
+// Por que no se puede cancelar, para el 409. Corre unicamente en el camino de error. Cada
+// caso termina en lo mismo, un reclamo: es la via cuando el pedido ya esta en manos de otro.
+const explicarCancelacionRechazada = (pedido) => {
+    // Cuando una repartidora lo toma el pedido pasa a en_camino. El segundo chequeo es solo por
+    // las dudas: en preparacion no deberia tener repartidor
+    if (pedido.estado === 'en_camino' || (pedido.estado === 'en_preparacion' && pedido.repartidor_id !== null)) {
+        return "Un repartidor ya tomó tu pedido: para cancelarlo, hacé un reclamo";
+    }
+
+    if (pedido.estado === 'preparado') {
+        return 'El pedido está en estado "preparado". El comercio ya terminó de prepararlo, así que ya no se cancela desde acá: hacé un reclamo';
+    }
+
+    // En preparacion, sin repartidora, pero fuera de plazo (o sin ventana, como los pedidos de
+    // antes de la cancelacion)
+    if (pedido.estado === 'en_preparacion') {
+        return `Pasaron los ${MINUTOS_PARA_CANCELAR} minutos para cancelarlo y el comercio ya lo está preparando. Si tenés un problema, hacé un reclamo`;
+    }
+
+    // entregado o cancelado: ya no hay nada que cancelar
+    return `El pedido está en estado "${pedido.estado}" y ya no se puede cancelar`;
+};
 
 // PATCH /api/pedidos/:id/cancelar
 // Body (opcional): { "motivo": "..." }
 //
-// Solo en pago_espera. confirmarCarrito descuenta el stock al crear el pedido, asi que
-// un pedido que nunca se paga lo tenia reservado para siempre: esta es la salida.
-// Despues de pagar ya hay un comercio preparandolo; ahi la via es un reclamo, y lo
-// cancela un administrador (CU24).
+// El cliente puede cancelar su pedido en dos casos:
+//
+// - En pago_espera, sin limite de tiempo. confirmarCarrito descuenta el stock al crear el
+//   pedido, asi que un pedido que nunca se paga lo tenia reservado para siempre: esta es la
+//   salida.
+// - En en_preparacion, durante los primeros MINUTOS_PARA_CANCELAR minutos (29/11), si ninguna
+//   repartidora lo tomo. La ventana es pedidos.cancelable_hasta y la abre cambiarEstadoPedido
+//   al entrar a preparacion, tanto con el pago aprobado como en efectivo. Un pedido que el
+//   comercio ya marco listo, o que ya lleva una repartidora, ya no se cancela desde aca: la via
+//   es un reclamo, y lo cancela un administrador (CU24).
+//
+// Si el pedido ya estaba pagado online, la devolucion del dinero es manual, igual que cuando
+// cancela un administrador: el pago sigue 'aprobado', porque es lo que paso, y la respuesta lo
+// avisa. Un pedido en efectivo nunca cobro nada: su pago pasa a 'fallido'.
+//
+// Orden de locks (repartidores -> pagos -> pedidos -> productos): aca no hay repartidora que
+// bloquear (si la hubiera, el pedido ya no se cancela), asi que primero va el pago y despues el
+// pedido. Cancelar y que una repartidora tome el pedido a la vez son dos transacciones que se
+// pelean por la misma fila de pedidos: la que llega segunda espera, lee el pedido ya cambiado y
+// pierde con un 409. Gana una sola.
 const cancelarMiPedido = async (req, res) => {
     let connection;
     try {
@@ -438,17 +510,31 @@ const cancelarMiPedido = async (req, res) => {
             return responderError(res, 400, "El id del pedido no es válido");
         }
 
-        let motivo = "Cancelado por el cliente antes de pagar";
+        // El motivo es opcional. Sin el, el de siempre segun el caso: se arma abajo, cuando ya se
+        // sabe en que estado estaba el pedido.
+        let motivoPropio = null;
 
         if (req.body?.motivo !== undefined) {
             if (typeof req.body.motivo !== "string" || !req.body.motivo.trim() || req.body.motivo.trim().length > 200) {
                 return responderError(res, 400, "El motivo tiene que ser un texto de entre 1 y 200 caracteres");
             }
-            motivo = `Cancelado por el cliente: ${req.body.motivo.trim()}`;
+            motivoPropio = `Cancelado por el cliente: ${req.body.motivo.trim()}`;
+        }
+
+        // Sin lock, solo para el 404 y el 403: no hay por que bloquear el pago de un pedido
+        // ajeno. Cuando se bloquea, se vuelve a leer.
+        const previo = await buscarPedidoPropio(database, pedidoId, req.clienteId);
+
+        if (previo.error) {
+            return responderError(res, previo.error.codigo, previo.error.mensaje);
         }
 
         connection = await database.getConnection();
         await connection.beginTransaction();
+
+        // El pago va antes que el pedido (el orden de locks del proyecto). Puede no haber fila
+        // todavia: un pedido de MercadoPago que no empezo a pagarse.
+        await bloquearPagoDelPedido(connection, pedidoId);
 
         const { pedido, error } = await buscarPedidoPropio(connection, pedidoId, req.clienteId, { bloquear: true });
 
@@ -457,36 +543,80 @@ const cancelarMiPedido = async (req, res) => {
             return responderError(res, error.codigo, error.mensaje);
         }
 
-        if (pedido.estado !== 'pago_espera') {
+        const esperandoPago = pedido.estado === 'pago_espera';
+        // en_plazo es NULL si el pedido no tiene ventana: Boolean(NULL) es false
+        const enPlazoEnPreparacion = pedido.estado === 'en_preparacion' &&
+            pedido.repartidor_id === null && Boolean(pedido.en_plazo);
+
+        if (!esperandoPago && !enPlazoEnPreparacion) {
             await connection.rollback();
-
-            // Un pedido en efectivo nunca espera un pago: sale directo a preparacion, asi
-            // que "todavia no pagaste" no explica nada. La salida es la misma, un reclamo.
-            const aclaracion = pedido.metodo_pago === 'efectivo'
-                ? 'Los pedidos en efectivo pasan directo a preparación, así que ya no se cancelan desde acá: hacé un reclamo'
-                : 'Solo se puede cancelar un pedido que todavía no pagaste; si ya lo pagaste, hacé un reclamo';
-
-            return responderError(res, 409, `El pedido está en estado "${pedido.estado}". ${aclaracion}`);
+            return responderError(res, 409, explicarCancelacionRechazada(pedido));
         }
 
-        // En pago_espera todavia no hay repartidor, asi que no hay nada que bloquear
-        // antes (ver la precondicion de cancelarPedido)
-        await cancelarPedido(connection, {
+        const motivo = motivoPropio ?? (esperandoPago
+            ? "Cancelado por el cliente antes de pagar"
+            : `Cancelado por el cliente en los primeros ${MINUTOS_PARA_CANCELAR} minutos`);
+
+        // Sin repartidora, asi que no hay nada que bloquear antes (ver la precondicion de
+        // cancelarPedido). Devuelve el stock y deja el pedido cancelado en la auditoria.
+        const { estadoAnterior } = await cancelarPedido(connection, {
             pedidoId,
             usuarioId: req.usuario.id,
             motivo
         });
 
+        // En efectivo nadie cobro nada: el pago pasa a fallido y no hay devolucion que hacer.
+        // Con un pedido pagado online no toca nada, y el pago sigue 'aprobado'.
+        await anularCobroEfectivo(connection, pedidoId);
+
+        const [involucrados] = await connection.query(
+            `SELECT co.usuario_id AS comercio_usuario, pa.estado AS pago,
+                    ${totalAPagarSql('pe')} AS total_a_pagar
+             FROM pedidos pe
+             INNER JOIN comercios co ON co.id = pe.comercio_id
+             LEFT  JOIN pagos pa ON pa.pedido_id = pe.id
+             WHERE pe.id = ?`,
+            [pedidoId]
+        );
+
         await connection.commit();
 
+        const { comercio_usuario } = involucrados[0];
+        const totalAPagar = Number(involucrados[0].total_a_pagar);
+        const reembolsoManual = involucrados[0].pago === 'aprobado';
+
         emitirEstadoDePedido({ pedidoId, estado: 'cancelado' }).catch(() => {});
+
+        // El comercio se entera de un pedido recien cuando entra a preparacion (se paga, o es en
+        // efectivo): si se cancela antes de eso, para el nunca existio
+        if (estadoAnterior !== 'pago_espera') {
+            await enviarNotificaciones(comercio_usuario, {
+                tipo: "pedido_cancelado",
+                titulo: "Pedido cancelado",
+                mensaje: `El cliente canceló el pedido #${pedidoId}: no lo prepares. Los productos volvieron a tu stock.`,
+                url: `/comercio/pedidos/${pedidoId}`
+            });
+        }
+
+        // La devolucion del dinero es manual: los administradores tienen que enterarse
+        if (reembolsoManual) {
+            await enviarNotificacionRol('administrador', {
+                tipo: "pago_a_devolver",
+                titulo: "Pago a devolver",
+                mensaje: `El cliente canceló el pedido #${pedidoId}, que ya estaba pagado: hay que devolverle $${totalAPagar} por MercadoPago.`,
+                url: `/admin/pedidos/${pedidoId}`
+            });
+        }
 
         return res.status(200).json({
             codigo: 200,
             estado: "exito",
             datos: {
-                mensaje: "Pedido cancelado. Los productos volvieron al catálogo",
-                pedido: { id: pedidoId, estado: "cancelado" }
+                mensaje: reembolsoManual
+                    ? `Pedido cancelado. Te vamos a devolver $${totalAPagar}: lo gestiona el equipo de ATuPuerta`
+                    : "Pedido cancelado. Los productos volvieron al catálogo",
+                pedido: { id: pedidoId, estado: "cancelado", estado_anterior: estadoAnterior },
+                reembolso_manual: reembolsoManual
             }
         });
 

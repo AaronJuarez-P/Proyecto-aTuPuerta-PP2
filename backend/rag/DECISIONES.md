@@ -1308,6 +1308,88 @@ Ollama (puerto 11434): `node --env-file=.env indexar.mjs`, 30 segundos, **45 fra
   y el umbral rechaza 4 de 5 de las que no están. Las cuatro preguntas nuevas no le sacaron
   puestos a ninguna de las 15. No se tocó el umbral.
 
+## Corpus: propina, cancelar en los primeros minutos y horario de atención (30/11)
+
+La app sumó tres cosas más, y por la regla del grupo el corpus se actualizó en el mismo cambio: el
+cliente puede dejarle una propina al repartidor, puede cancelar un pedido ya pagado (o en
+efectivo) durante sus primeros minutos de preparación, y el comercio carga el horario en el que
+atiende, con "abierto" y "cerrado".
+
+- **Dos preguntas nuevas, al final de `ayuda-clientes.md`:**
+  - "¿Puedo dejarle propina al repartidor?" (renglón 104, 979 caracteres).
+  - "¿Puedo pedirle a un comercio que está cerrado?" (renglón 110, 1032 caracteres).
+- **Ocho preguntas existentes, reescritas adentro de su párrafo, sin correr renglones:**
+  - "¿Cómo pago mi pedido?" (`ayuda-clientes.md`, **sigue en el 25**): el total pasa a ser "los
+    productos, el envío y la propina, si dejaste", en los dos párrafos.
+  - "¿Qué comercios y rubros hay?" (`ayuda-clientes.md`, **sigue en el 74**): suma el botón
+    "Abiertos ahora" y que "Recomendados" manda al final a los que están cerrados.
+  - "¿Puedo cancelar un pedido?" (`politicas-y-cuenta.md`, **sigue en el 1**): ya no dice que
+    solo se cancela antes de pagar ni que uno en efectivo no se cancela. Explica los dos momentos,
+    la tarjeta "¿Te arrepentiste?" con su cuenta regresiva y cuándo se corta el plazo.
+  - "¿Me devuelven la plata si se cancela un pedido que ya pagué?" (`politicas-y-cuenta.md`,
+    **sigue en el 7**): suma lo que se ve cuando cancela el cliente ("Te vamos a devolver $X") y que
+    la devolución incluye el envío y la propina.
+  - "¿Cuándo me llega un pedido y cómo aviso que está listo?" (`ayuda-comercios.md`, **sigue en el
+    31**): avisa que el cliente puede cancelar en los primeros minutos y qué le llega al comercio.
+  - "¿Cómo cambio el horario de atención o los datos de mi comercio?" (`ayuda-comercios.md`,
+    **sigue en el 43**): ahora distingue el texto de "Mi comercio", que leen los clientes, de las
+    franjas de "Horario de atención", que deciden si le pueden pedir. Pasa de 467 a 1489
+    caracteres, la más larga del corpus.
+  - "¿Cómo tomo un pedido para repartir?" y "¿Cuánto gano por cada entrega?"
+    (`ayuda-repartidores.md`, **siguen en el 19 y el 37**): el repartidor ve la propina antes de
+    tomar el pedido ("+ $500 de propina"), la suma en "Propinas", y un pedido que el cliente cancela
+    deja de estar disponible.
+- **Todo sale del código:**
+  - "Propina para el repartidor", "Sin propina" y los $300, $500 y $1.000 son de `Checkout.jsx`
+    (`OPCIONES_PROPINA`); "Propinas" y "+ $X de propina", de `RepartidorAdmin.jsx`.
+  - "¿Te arrepentiste?", "Cancelar pedido", "Sí, cancelar" y "No se te cobra nada" son de `Pedido.jsx`; los
+    5 minutos, de `CANCELACION_MINUTOS` (`pedido.service.js`); "no lo prepares", de
+    `pedidoCliente.controller.js`.
+  - "Horario de atención", "Agregar franja" y "Guardar horario" son de `EditorHorario.jsx`; "Abiertos
+    ahora" y las etiquetas "Abierto · cierra a las 20:00" y "Cerrado · Abre mañana a las 09:00", de
+    `Comercios.jsx` y de `estadoHorario` (`horario.service.js`); "Cerrado ahora", de `Comercio.jsx`.
+- **Lo que el corpus no afirma:** que se pueda dejar la propina después de la entrega o de un monto
+  distinto de los cuatro, que el comercio pueda cargar un horario que cruce la medianoche en una
+  sola franja, los feriados ni los cierres por vacaciones, ni que la devolución de un pedido pagado
+  sea automática. Dice, al revés, que es manual y que el horario es el de Argentina.
+- **Son 47 preguntas** (antes 45).
+
+**Se volvió a indexar** el 30/11 con Docker (`rag-db`, puerto 5433, que estaba detenido y se
+arrancó con `docker start rag-db`) y Ollama (puerto 11434): `node --env-file=.env indexar.mjs`, 23
+segundos, **47 fragmentos** (`ayuda-clientes.md` 18, `ayuda-comercios.md` 10, `ayuda-repartidores.md` 9 y
+`politicas-y-cuenta.md` 10). Una sola vez, con todo el corpus de las tres etapas.
+
+**Qué se vio:**
+- **Cada pregunta nueva o reescrita trae primero la suya** (`preguntar.mjs --sin-modelo`): propina
+  (0.756), comercio cerrado (0.762), cancelar un pedido (0.774), devolución de un pedido pagado (0.789)
+  y horario del comercio (0.800). Todas pasan el umbral de 0.57 con margen.
+- **También con otras palabras**: "puedo dar propina?" (0.682), "el comercio esta cerrado puedo pedir
+  igual" (0.743), "me arrepenti de un pedido que ya pague, lo puedo cancelar" (0.752), "cuanto tiempo
+  tengo para cancelar mi pedido" (0.737) y "como cargo los horarios de mi negocio" (0.653) traen la
+  correcta primera. "cuanta propina me dejan los clientes", que pregunta un repartidor, trae primero la
+  de los clientes (0.663) y segunda la de "¿Cuánto gano por cada entrega?" (0.650): las dos pasan el
+  umbral y le llegan al modelo, que elige.
+- **El modelo contesta bien** (con Gemini, una llamada por pregunta): la propina, con las cuatro opciones y
+  que va entera para el repartidor; el comercio cerrado, que se puede armar el carrito pero no confirmar; y
+  cancelar con otras palabras, que se puede en los primeros cinco minutos mientras ningún repartidor lo
+  tome. "¿puedo pedir un remís por la app?", que no está, sigue contestando "No lo encuentro en los
+  documentos."
+- **`evaluar.mjs`**, con 47 fragmentos: la correcta sale primera en 10 de 15 (igual que antes), le llega
+  al modelo en 13 de 15 (igual) y el umbral rechaza 4 de 5 de las que no están (igual). **Mejoró una:
+  está entre las 3 en 15 de 15, antes 14.** Es "ahora cierro los domingos, ¿cómo lo actualizo en la
+  app?", que en la medición de "Extras (Fase 9)" ni aparecía entre las 3 (traía "¿Por qué se me
+  cerró la sesión?", porque "cierro" se parece a "cerró") y ahora sale segunda (0.526), porque la respuesta del
+  horario ahora habla de franjas y de cerrar. Sigue sin pasar el umbral, así que no le llega al modelo.
+  El primero que trae es la de comercios cerrados (0.543), que tampoco lo pasa.
+- **El remís sigue rozando el umbral**: sacó 0.570 (antes 0.572), apenas en el borde de 0.57. No le llega
+  nada incorrecto al modelo porque lo que trae es la de "¿Cómo tomo un pedido para repartir?" y el modelo
+  contesta que no lo encuentra, pero es el margen más finito de todos. **No se tocó el umbral.**
+- **Una clave de `evaluar.mjs` se actualizó**: la de "me equivoqué con un pedido, ¿lo puedo anular?" era
+  "podés cancelar un pedido solo mientras está en", una frase del párrafo viejo que ya no existe. Pasó a
+  "podés cancelar un pedido en dos momentos", que dice lo mismo en el párrafo nuevo. Son los mismos 15
+  casos de siempre: no se sumaron los de las preguntas nuevas, para que esta medición se pueda comparar
+  con las anteriores.
+
 ## Qué probé y descarté
 
 ### Probado y descartado, con evidencia

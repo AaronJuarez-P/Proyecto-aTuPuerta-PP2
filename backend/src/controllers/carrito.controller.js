@@ -3,12 +3,20 @@ const { calcularRuta, geocodificarDireccion, estimarMinutos } = require("../serv
 const { asegurarCoordenadasComercio, asegurarCoordenadasCliente } = require("../services/ubicacion.service");
 const {
     METODOS_PAGO,
+    PROPINA_MAXIMA,
     calcularComision,
     calcularCostoEnvio,
     cambiarEstadoPedido,
-    crearCobroEfectivo
+    crearCobroEfectivo,
+    validarPropina
 } = require("../services/pedido.service");
 const { registrarAuditoriaPedido } = require("../services/auditoria.service");
+const {
+    momentoLocal,
+    estadoHorario,
+    cargarHorarios,
+    buscarComerciosCerrados
+} = require("../services/horario.service");
 const { enviarNotificaciones, enviarNotificacionRepartidores } = require("./notificaciones.controller");
 const { obtenerIdValido } = require("../utils/validacion");
 
@@ -22,13 +30,20 @@ const distanciaFallbackKm = () => {
     return Number.isFinite(valor) ? valor : 3;
 };
 
-const responderError = (res, codigo, mensaje) => {
+const responderError = (res, codigo, mensaje, extra = {}) => {
     return res.status(codigo).json({
         codigo,
         estado: "error",
-        datos: { mensaje }
+        datos: { mensaje, ...extra }
     });
 };
+
+// "Abre mañana a las 09:00" -> "abre mañana a las 09:00", para meterlo en medio de una frase
+const enMinuscula = (texto) => texto.charAt(0).toLowerCase() + texto.slice(1);
+
+// "A", "A y B", "A, B y C"
+const unirNombres = (nombres) =>
+    nombres.length <= 1 ? nombres.join("") : `${nombres.slice(0, -1).join(", ")} y ${nombres[nombres.length - 1]}`;
 
 // Distancia, tiempo, comision y costo del envio de un comercio al domicilio del cliente.
 //
@@ -454,6 +469,19 @@ const listarProductosCarrito = async (req, res) => {
             }
         }
 
+        // Si cada comercio esta abierto ahora (29/11): true, false, o null si no cargo horario (un
+        // comercio sin horario esta "siempre abierto"). Es lo que usa el front para avisar y para no
+        // dejar seguir, y lo mismo que mira confirmar. El horario no cambia el total ni la
+        // disponibilidad de los productos: un carrito con un comercio cerrado se puede armar.
+        const momento = momentoLocal();
+        const horarios = await cargarHorarios(connection, Object.keys(comerciosMap).map(Number));
+
+        for (const grupo of Object.values(comerciosMap)) {
+            const horario = estadoHorario(horarios.get(grupo.comercio_id) ?? [], momento);
+            grupo.abierto_ahora = horario.abierto;
+            grupo.estado_horario = horario.texto;
+        }
+
         return res.status(200).json({
             codigo: 200,
             estado: "exito",
@@ -711,6 +739,17 @@ const confirmarCarrito = async (req, res) => {
 
         const enEfectivo = metodoPago === 'efectivo';
 
+        // La propina que el cliente le deja al repartidor (29/11). Se le suma a CADA pedido de
+        // la compra, porque cada uno lo lleva un repartidor distinto. Sin decirla vale 0. Se
+        // valida en el mismo lugar y por el mismo motivo que el medio de pago: antes de la fase
+        // 1, para no gastar una llamada a Mapbox en un pedido que se va a rechazar, y sin crear
+        // nada (el carrito queda como estaba).
+        const propina = validarPropina(req.body?.propina);
+
+        if (propina === null) {
+            return responderError(res, 400, `propina tiene que ser un número entero de pesos, entre 0 y ${PROPINA_MAXIMA}`);
+        }
+
         // ---------------------------------------------------------------
         // FASE 1 - lectura y calculo de rutas, contra el pool
         // ---------------------------------------------------------------
@@ -727,6 +766,23 @@ const confirmarCarrito = async (req, res) => {
         }
 
         const { cliente, carritoId, direccionEntrega, destino, envioPorComercio } = fase1;
+
+        // Un comercio con horario cargado que esta cerrado ahora no recibe pedidos (29/11). Se
+        // pueden mirar sus productos y dejarlos en el carrito, y hasta cotizar el envio, pero no
+        // confirmar: se corta ANTES de la transaccion, sin tocar stock ni crear nada. Un comercio
+        // sin horario nunca esta cerrado. Un pedido que ya existe sigue su curso aunque el comercio
+        // cierre: esto mira solo los comercios de este carrito, al confirmar.
+        const cerrados = await buscarComerciosCerrados(database, [...envioPorComercio.keys()]);
+
+        if (cerrados.length > 0) {
+            const mensaje = cerrados.length === 1
+                ? `${cerrados[0].comercio_nombre} está cerrado ahora (${enMinuscula(cerrados[0].estado_horario)}). ` +
+                  "Podés dejar sus productos en el carrito y confirmar cuando abra, o sacarlos."
+                : `${unirNombres(cerrados.map((comercio) => comercio.comercio_nombre))} están cerrados ahora. ` +
+                  "Podés dejar sus productos en el carrito y confirmar cuando abran, o sacarlos.";
+
+            return responderError(res, 409, mensaje, { comercios_cerrados: cerrados });
+        }
 
         // ---------------------------------------------------------------
         // FASE 2 - transaccion: lock de productos, stock y alta de pedidos
@@ -835,14 +891,14 @@ const confirmarCarrito = async (req, res) => {
                 `INSERT INTO pedidos
                     (cliente_id, comercio_id, estado, direccion_entrega,
                      destino_latitud, destino_longitud, total,
-                     distancia_km, tiempo_estimado, comision, costo_envio, metodo_pago)
-                 VALUES (?, ?, 'pago_espera', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                     distancia_km, tiempo_estimado, comision, costo_envio, propina, metodo_pago)
+                 VALUES (?, ?, 'pago_espera', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 [
                     cliente.id, comercioId, direccionEntrega,
                     destino?.latitud ?? null, destino?.longitud ?? null,
                     totalComercio,
                     envio.distancia_km, envio.tiempo_estimado, envio.comision, envio.costo_envio,
-                    metodoPago
+                    propina, metodoPago
                 ]);
 
             const pedidoId = resultadoPedido.insertId;
@@ -870,8 +926,10 @@ const confirmarCarrito = async (req, res) => {
                 );
             }
 
-            // Lo que paga el cliente: los productos mas el envio
-            const totalAPagar = Number((totalComercio + envio.costo_envio).toFixed(2));
+            // Lo que paga el cliente: los productos, el envio y la propina. Es la misma suma
+            // que hace totalAPagarSql en las consultas (pedido.service.js), asi que el monto
+            // del cobro en efectivo y el que despues muestra la API coinciden al centavo.
+            const totalAPagar = Number((totalComercio + envio.costo_envio + propina).toFixed(2));
 
             // En efectivo no hay nada que esperar: el pedido sale directo a preparacion, con
             // su pago 'pendiente' que dice cuanto cobrar al entregar (ver el encabezado de
@@ -902,6 +960,7 @@ const confirmarCarrito = async (req, res) => {
                 estado: enEfectivo ? 'en_preparacion' : 'pago_espera',
                 total: totalComercio,
                 costo_envio: envio.costo_envio,
+                propina,
                 total_a_pagar: totalAPagar,
                 distancia_km: envio.distancia_km,
                 tiempo_estimado: envio.tiempo_estimado,

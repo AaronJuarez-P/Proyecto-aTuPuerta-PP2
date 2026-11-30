@@ -76,7 +76,54 @@
     color: var(--muted);
     font-size: 1.05rem;
   }
-  
+
+  /* El horario de verdad (las franjas): el cartel de abierto o cerrado y los días de la semana */
+  .comercio-header .comercio-horario {
+    margin-top: 12px;
+  }
+
+  .comercio-header .comercio-horario p.comercio-horario-estado {
+    margin: 0 0 10px;
+    font-size: 1rem;
+  }
+
+  .comercio-header .comercio-horario.abierto .comercio-horario-estado strong {
+    color: var(--brand);
+  }
+
+  /* Cerrado: un aviso blanco y sobrio, sin rojo: no es un error, es un horario */
+  .comercio-header .comercio-horario.cerrado p.comercio-horario-estado {
+    max-width: 38rem;
+    padding: 12px 16px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: white;
+    color: var(--ink-soft);
+    line-height: 1.5;
+  }
+
+  .comercio-header .comercio-horario.cerrado .comercio-horario-estado strong {
+    color: var(--ink);
+  }
+
+  .comercio-header .comercio-franjas {
+    display: grid;
+    grid-template-columns: repeat(2, max-content);
+    gap: 2px 32px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    color: var(--muted);
+    font-size: 0.9rem;
+  }
+
+  .comercio-header .comercio-franjas span {
+    display: inline-block;
+    min-width: 5.4rem;
+    color: var(--ink);
+    font-weight: 700;
+  }
+
   .productos-section {
     width: min(1100px, 100%);
     margin: 0 auto;
@@ -329,12 +376,17 @@
       align-items: flex-start;
       flex-direction: column;
     }
-  
+
+    /* Los siete días en una sola columna: dos no entran a 375 px */
+    .comercio-header .comercio-franjas {
+      grid-template-columns: 1fr;
+    }
+
     .productos-title {
       align-items: flex-start;
       flex-direction: column;
     }
-  
+
     .productos-grid {
       grid-template-columns: 1fr;
     }

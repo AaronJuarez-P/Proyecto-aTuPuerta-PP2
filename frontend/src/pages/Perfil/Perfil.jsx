@@ -5,6 +5,7 @@ import { actualizarPerfil, cambiarContrasena, darDeBajaCuenta, obtenerPerfil } f
 import { actualizarPerfilComercio, obtenerPerfilComercio, quitarLogo, subirLogo } from '../../api/comercio'
 import { actualizarPerfilRepartidor, obtenerPerfilRepartidor } from '../../api/repartidor'
 import { Cargando, MensajeError, Modal } from '../../components/Comunes/Comunes'
+import EditorHorario from '../../components/EditorHorario/EditorHorario'
 import SelectorImagen from '../../components/SelectorImagen/SelectorImagen'
 import { useAvisos } from '../../context/avisos'
 import { useSesion } from '../../context/sesion'
@@ -230,6 +231,12 @@ function MiComercio() {
           recargar()
         }}
       />
+
+      {/* Las franjas de verdad: deciden si te pueden pedir. Es otro endpoint que el texto de arriba */}
+      <section className="perfil-card">
+        <h2>Horario de atención</h2>
+        <EditorHorario />
+      </section>
     </>
   )
 }

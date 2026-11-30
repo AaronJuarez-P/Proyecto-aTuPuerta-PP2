@@ -9,6 +9,15 @@ const {
 const { cambiarEstadoPedido } = require('../services/pedido.service');
 const { leerFiltrosCatalogo, consultarComercios } = require('../services/catalogo.service');
 const { resumenComercio } = require('../services/calificacion.service');
+const {
+    momentoLocal,
+    validarFranjas,
+    estadoHorario,
+    cargarHorarios,
+    reemplazarHorarios,
+    abiertoAhoraSql,
+    parametrosDelMomento
+} = require('../services/horario.service');
 const { emitirEstadoDePedido } = require('../services/tiemporeal.service');
 const { geocodificarDireccion } = require('../services/maps.service');
 const { guardarImagen, borrarImagen } = require('../services/imagen.service');
@@ -29,10 +38,12 @@ const responderError = (res, codigo, mensaje) => {
 };
 
 // CU03 - Explorar comercios
-// GET /api/comercios?categoria=&buscar=&orden=&calificacion_min=&pagina=&limite=
+// GET /api/comercios?categoria=&buscar=&orden=&calificacion_min=&abiertos=&pagina=&limite=
 //
-// orden: recomendados (por defecto: los mejor calificados primero) o nombre.
+// orden: recomendados (por defecto: los mejor calificados primero, y los cerrados ahora al final)
+// o nombre.
 // calificacion_min: un entero de 1 a 5.
+// abiertos: 1 deja solo los comercios con horario cargado que estan abiertos ahora.
 //
 // La consulta vive en catalogo.service.js: GET /api/favoritos arma el mismo listado, y
 // asi los dos aceptan los mismos filtros y cuentan el total igual.
@@ -74,11 +85,16 @@ const obtenerComercio = async (req, res) => {
             return responderError(res, 400, "El id del comercio debe ser un número válido");
         }
 
+        // El "ahora" se calcula una vez y sirve para el SQL (abierto_ahora) y para el texto: asi
+        // no pueden discrepar. Es el mismo calculo que el del catalogo (ver catalogo.service.js).
+        const momento = momentoLocal();
+
         const [comercios] = await database.query(
-            `SELECT id, nombre, categoria, direccion, horario_atencion, logo
-            FROM comercios
-            WHERE id = ? AND activo = TRUE`,
-            [id]
+            `SELECT c.id, c.nombre, c.categoria, c.direccion, c.horario_atencion, c.logo,
+                    ${abiertoAhoraSql('c')} AS abierto_ahora
+            FROM comercios c
+            WHERE c.id = ? AND c.activo = TRUE`,
+            [...parametrosDelMomento(momento), id]
         );
 
         if (comercios.length === 0) {
@@ -89,10 +105,23 @@ const obtenerComercio = async (req, res) => {
         // GET /api/comercios/:id/calificaciones.
         const calificacion = await resumenComercio(database, id);
 
+        // horarios: las franjas de la semana, para que el cliente vea cuando atiende. Vacio si el
+        // comercio no cargo ninguna: en ese caso abierto_ahora y estado_horario son null.
+        const horarios = (await cargarHorarios(database, [id])).get(id) ?? [];
+        const { abierto_ahora, ...datosDelComercio } = comercios[0];
+
         return res.status(200).json({
             codigo: 200,
             estado: "exito",
-            datos: { comercio: { ...comercios[0], calificacion } }
+            datos: {
+                comercio: {
+                    ...datosDelComercio,
+                    abierto_ahora: abierto_ahora === null ? null : Boolean(Number(abierto_ahora)),
+                    estado_horario: estadoHorario(horarios, momento).texto,
+                    horarios,
+                    calificacion
+                }
+            }
         });
 
     } catch (error) {
@@ -338,6 +367,76 @@ const obtenerPerfilComercio = async (req, res) => {
             estado: "error",
             datos: { mensaje: "Error interno del servidor" }
         });
+    }
+};
+
+// ---------------------------------------------------------------------------
+// Horario de atencion (29/11)
+// El comercio sale siempre de req.comercioId, nunca del body
+// ---------------------------------------------------------------------------
+
+// GET /api/comercio/horarios
+//
+// Las franjas del comercio y como esta ahora: { franjas, estado: { abierto, texto } }. Sin franjas,
+// franjas es [] y el estado es { abierto: null, texto: null }.
+const obtenerMiHorario = async (req, res) => {
+    try {
+        const franjas = (await cargarHorarios(database, [req.comercioId])).get(req.comercioId) ?? [];
+
+        return res.status(200).json({
+            codigo: 200,
+            estado: "exito",
+            datos: { franjas, estado: estadoHorario(franjas, momentoLocal()) }
+        });
+
+    } catch (error) {
+        return responderError(res, 500, "Error interno del servidor");
+    }
+};
+
+// PUT /api/comercio/horarios
+// Body: { "franjas": [{ "dia": 1, "abre": "09:00", "cierra": "13:00" }, ...] }
+//
+// REEMPLAZA el horario entero: borra las franjas que habia y guarda las nuevas, en una
+// transaccion (ver reemplazarHorarios). Un arreglo vacio deja al comercio sin horario. Las reglas
+// estan en validarFranjas: un 400 trae el motivo en castellano y no cambia nada.
+const guardarMiHorario = async (req, res) => {
+    let connection;
+    try {
+        const { franjas, error } = validarFranjas(req.body?.franjas);
+
+        if (error) {
+            return responderError(res, 400, error);
+        }
+
+        connection = await database.getConnection();
+        await connection.beginTransaction();
+
+        await reemplazarHorarios(connection, req.comercioId, franjas);
+
+        await connection.commit();
+
+        return res.status(200).json({
+            codigo: 200,
+            estado: "exito",
+            datos: {
+                mensaje: "Guardaste el horario",
+                franjas,
+                estado: estadoHorario(franjas, momentoLocal())
+            }
+        });
+
+    } catch (error) {
+        if (connection) {
+            try {
+                await connection.rollback();
+            } catch (rollbackError) {
+            }
+        }
+
+        return responderError(res, 500, "Error interno del servidor");
+    } finally {
+        if (connection) connection.release();
     }
 };
 
@@ -745,6 +844,8 @@ module.exports = {
     subirPedido,
     obtenerPerfilComercio,
     actualizarPerfilComercio,
+    obtenerMiHorario,
+    guardarMiHorario,
     subirLogo,
     quitarLogo,
     listarVentas,

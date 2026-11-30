@@ -1,0 +1,23 @@
+-- =====================================================================
+-- Cancelar un pedido en los primeros minutos — para una base que YA tiene datos.
+--
+-- Si importás aTuPuerta.sql de cero no hace falta: ya trae esta columna.
+--
+-- Qué agrega:
+--   * pedidos.cancelable_hasta: hasta cuándo puede el cliente cancelar un pedido que
+--     ya está en preparación. Lo escribe el backend cuando el pedido entra a
+--     'en_preparacion' (la hora de ese momento más CANCELACION_MINUTOS, 5 por
+--     defecto): por ahí pasan el pago aprobado y la confirmación en efectivo.
+--
+-- Es DATETIME y se compara siempre con NOW() dentro del SQL, así que no depende del
+-- reloj ni de la zona horaria de quien corre el backend.
+--
+-- Los pedidos que ya existen quedan en NULL: no tienen ventana, así que un cliente no
+-- puede cancelar desde la app uno que ya estaba en preparación (para eso sigue el
+-- reclamo). Los que están esperando el pago se siguen cancelando como siempre, y los
+-- nuevos reciben su ventana al entrar a preparación.
+--
+-- Ejecutar una sola vez: el ALTER TABLE ... ADD falla si se repite.
+-- =====================================================================
+ALTER TABLE pedidos
+  ADD COLUMN cancelable_hasta DATETIME NULL AFTER motivo_cancelacion;

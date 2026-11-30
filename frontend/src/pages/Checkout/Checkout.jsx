@@ -32,6 +32,10 @@ const OPCIONES_PAGO = [
   },
 ]
 
+// La propina que se le puede dejar al repartidor, en pesos (0 = sin propina). El backend
+// acepta cualquier entero de 0 a 10000: estas son las cuatro opciones que ofrece la pantalla.
+const OPCIONES_PROPINA = [0, 300, 500, 1000]
+
 // Confirmar el carrito (CU06). El backend crea un pedido por comercio. Con tarjeta o
 // MercadoPago quedan en pago_espera y el pago (CU07) se hace después, desde el detalle de
 // cada pedido; con efectivo salen directo a preparación.
@@ -42,6 +46,9 @@ export default function Checkout() {
   // (el backend la geocodifica pero no pisa la del perfil).
   const [direccion, setDireccion] = useState(null)
   const [metodoPago, setMetodoPago] = useState('tarjeta_credito')
+  // Lo que se le deja de propina a CADA pedido de la compra: cada uno lo lleva un repartidor
+  // distinto, y por eso el total de la propina es esto por la cantidad de pedidos
+  const [propina, setPropina] = useState(0)
   // La dirección con la que se cotizó el envío (undefined = la del perfil). Cambia al salir
   // del campo y no en cada tecla: cada cotización es una cuenta en el backend.
   const [direccionCotizada, setDireccionCotizada] = useState(undefined)
@@ -70,7 +77,10 @@ export default function Checkout() {
     : null
   const envioDe = (comercioId) => envios?.envios.find((candidato) => candidato.comercio_id === comercioId)
   const textoSinEnvio = cotizacion.cargando ? 'Calculando…' : 'Se calcula al confirmar'
-  const totalAPagar = envios ? Number((Number(carrito.total_general) + envios.total_envio).toFixed(2)) : null
+  const propinaTotal = propina * comercios.length
+  const totalAPagar = envios
+    ? Number((Number(carrito.total_general) + envios.total_envio + propinaTotal).toFixed(2))
+    : null
 
   function cotizarConLaDireccionEscrita() {
     setDireccionCotizada(direccionParaCotizar)
@@ -96,6 +106,7 @@ export default function Checkout() {
       const { pedidos } = await confirmar({
         direccionEntrega: esOtraDireccion ? direccionElegida.trim() : undefined,
         metodoPago,
+        propina,
       })
       setPedidosCreados(pedidos)
       window.scrollTo(0, 0)
@@ -146,6 +157,7 @@ export default function Checkout() {
                   <strong>Pedido #{pedido.pedidoId} · {pedido.comercio}</strong>
                   <small>
                     Llega en unos {formatearMinutos(pedido.tiempo_estimado)} · {formatearDistancia(pedido.distancia_km)}
+                    {pedido.propina > 0 && ` · con ${formatearPrecio(pedido.propina)} de propina`}
                   </small>
                 </div>
                 <span>{enEfectivo ? `Pagás ${formatearPrecio(pedido.total_a_pagar)}` : formatearPrecio(pedido.total_a_pagar)}</span>
@@ -191,6 +203,9 @@ export default function Checkout() {
 
   const hayNoDisponibles = comercios.some((grupo) => grupo.items.some((item) => !item.disponible))
   const erroresDeItems = errorConfirmar?.datos?.errores ?? []
+  // Lo que el backend rechaza y se arregla en el carrito: productos que ya no se pueden comprar, o un
+  // comercio que cerró mientras tanto (el carrito lo avisa y deja sacar sus productos)
+  const hayQueRevisarElCarrito = erroresDeItems.length > 0 || (errorConfirmar?.datos?.comercios_cerrados?.length ?? 0) > 0
   const enEfectivo = metodoPago === 'efectivo'
 
   return (
@@ -283,6 +298,35 @@ export default function Checkout() {
               </small>
             </section>
 
+            <section className="checkout-card">
+              <div className="card-heading">
+                <span className="card-number">03</span>
+                <div>
+                  <h2>Propina para el repartidor</h2>
+                  <p>Es opcional.</p>
+                </div>
+              </div>
+
+              <div className="tip-options" role="radiogroup" aria-label="Propina para el repartidor">
+                {OPCIONES_PROPINA.map((monto) => (
+                  <label className="tip-option" key={monto}>
+                    <input
+                      type="radio"
+                      name="propina"
+                      value={monto}
+                      checked={propina === monto}
+                      onChange={() => setPropina(monto)}
+                    />
+                    <span>{monto === 0 ? 'Sin propina' : formatearPrecio(monto)}</span>
+                  </label>
+                ))}
+              </div>
+
+              <small className="input-help">
+                Va entera para quien te lleva el pedido. Si tu compra tiene varios pedidos, es por cada uno.
+              </small>
+            </section>
+
             {errorConfirmar && (
               <div className="mensaje-error" role="alert">
                 <div>
@@ -293,7 +337,7 @@ export default function Checkout() {
                     </ul>
                   )}
                 </div>
-                {erroresDeItems.length > 0 && (
+                {hayQueRevisarElCarrito && (
                   <Link className="boton boton-secundario" to="/carrito">Revisar el carrito</Link>
                 )}
               </div>
@@ -361,6 +405,12 @@ export default function Checkout() {
                 <span>Envío{comercios.length > 1 ? ` (${comercios.length} pedidos)` : ''}</span>
                 <span>{envios ? formatearPrecio(envios.total_envio) : textoSinEnvio}</span>
               </div>
+              {propina > 0 && (
+                <div>
+                  <span>Propina{comercios.length > 1 ? ` (${comercios.length} pedidos)` : ''}</span>
+                  <span>{formatearPrecio(propinaTotal)}</span>
+                </div>
+              )}
             </div>
 
             <div className="summary-total">

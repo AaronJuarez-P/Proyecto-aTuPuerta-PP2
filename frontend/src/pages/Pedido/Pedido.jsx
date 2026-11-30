@@ -18,8 +18,10 @@ import MapaSeguimiento from '../../components/MapaSeguimiento/MapaSeguimiento'
 import { useAvisos } from '../../context/avisos'
 import { useCarrito } from '../../context/carrito'
 import { useCarga } from '../../hooks/useCarga'
+import { useCuentaRegresiva } from '../../hooks/useCuentaRegresiva'
 import { ESTADOS_PEDIDO, ESTADOS_TERMINALES, METODOS_PAGO, RECORRIDO_PEDIDO, VEHICULOS } from '../../utils/estados'
 import {
+  formatearCuentaRegresiva,
   formatearDistancia,
   formatearFecha,
   formatearHora,
@@ -96,6 +98,11 @@ export default function Pedido() {
   const pedido = detalle.datos?.pedido
   const estado = pedido?.estado
   const activo = Boolean(estado) && !ESTADOS_TERMINALES.includes(estado)
+
+  // Cuánto le queda para cancelar un pedido en preparación. Cuenta desde los segundos que da el
+  // backend (no desde la hora del navegador) y vuelve a arrancar con cada recarga del detalle.
+  // Va acá arriba porque un hook no puede ir después de los return de más abajo.
+  const segundosParaCancelar = useCuentaRegresiva(pedido?.segundos_para_cancelar)
 
   const seguimiento = useCarga(
     () => (CON_SEGUIMIENTO.includes(estado) ? obtenerSeguimiento(id) : Promise.resolve(null)),
@@ -188,12 +195,17 @@ export default function Pedido() {
     setProcesando(true)
 
     try {
-      await cancelarMiPedido(id)
-      avisar('Cancelaste el pedido.')
+      const respuesta = await cancelarMiPedido(id)
+      // Si ya lo había pagado, el aviso dice cuánto se le devuelve (lo gestiona el equipo)
+      avisar(respuesta.reembolso_manual ? respuesta.mensaje : 'Cancelaste el pedido.')
       setModal(null)
       recargarDetalle()
     } catch (error) {
       avisar(error.message, 'error')
+      // Lo más probable es que se haya vencido el plazo, o que una repartidora lo haya tomado
+      // mientras tanto: el detalle recargado ya no ofrece cancelar, y el modal no tiene sentido
+      setModal(null)
+      recargarDetalle()
     } finally {
       setProcesando(false)
     }
@@ -314,6 +326,25 @@ export default function Pedido() {
           </section>
         )}
 
+        {/* Ya pagado (o en efectivo) y en preparación: el cliente todavía se puede arrepentir mientras
+            ninguna repartidora lo tome. La cuenta sale de los segundos que da el backend; al llegar a 0
+            la tarjeta desaparece, y si una repartidora lo toma, se_puede_cancelar pasa a false */}
+        {estado === 'en_preparacion' && pedido.se_puede_cancelar && segundosParaCancelar > 0 && (
+          <section className="pedido-card pedido-accion pedido-arrepentimiento">
+            <h2><Timer size={20} /> ¿Te arrepentiste?</h2>
+            <p>
+              Podés cancelarlo durante{' '}
+              <strong className="cuenta-regresiva">{formatearCuentaRegresiva(segundosParaCancelar)}</strong>{' '}
+              más, mientras ningún repartidor lo tome.
+            </p>
+            <div className="acciones">
+              <button type="button" className="boton boton-secundario" onClick={() => setModal({ tipo: 'cancelar' })}>
+                Cancelar pedido
+              </button>
+            </div>
+          </section>
+        )}
+
         {esEfectivo && !ESTADOS_TERMINALES.includes(estado) && (
           <section className="pedido-card pedido-accion pedido-efectivo">
             <h2><Banknote size={20} /> Pagás en efectivo</h2>
@@ -416,6 +447,14 @@ export default function Pedido() {
               </div>
             )}
 
+            {/* Va entera para el repartidor. Mismo estilo que el envío: es otra línea que se suma al total */}
+            {pedido.propina > 0 && (
+              <div className="pedido-envio">
+                <span>Propina para el repartidor</span>
+                <strong>{formatearPrecio(pedido.propina)}</strong>
+              </div>
+            )}
+
             <div className="pedido-total">
               <span>Total</span>
               <strong>{formatearPrecio(pedido.total_a_pagar)}</strong>
@@ -495,7 +534,11 @@ export default function Pedido() {
 
       <Modal abierto={modal?.tipo === 'cancelar'} titulo="¿Cancelar el pedido?" alCerrar={cerrarModal}>
         <p className="modal-texto">
-          Todavía no lo pagaste, así que se cancela sin costo y el stock vuelve al comercio.
+          {estado === 'pago_espera'
+            ? 'Todavía no lo pagaste, así que se cancela sin costo y el stock vuelve al comercio.'
+            : pedido.pago?.estado === 'aprobado'
+              ? `Ya lo pagaste: te devolvemos ${formatearPrecio(pedido.total_a_pagar)}. La devolución la gestiona el equipo de ATuPuerta.`
+              : 'No se te cobra nada.'}
         </p>
         <div className="acciones">
           <button type="button" className="boton boton-peligro" disabled={procesando} onClick={cancelar}>

@@ -259,6 +259,31 @@
     gap: 12px;
   }
 
+  /* Un comercio cerrado ahora: un aviso sobrio (no es un error: el carrito se puede armar) */
+  .carrito-comercio .carrito-cerrado {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 12px 0 0;
+    padding: 10px 14px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--ink-soft);
+    font-size: 0.9rem;
+    line-height: 1.5;
+  }
+
+  .carrito-comercio .carrito-cerrado svg {
+    flex-shrink: 0;
+    margin-top: 3px;
+    color: var(--muted);
+  }
+
+  .carrito-comercio .carrito-cerrado strong {
+    color: var(--ink);
+  }
+
   .carrito-comercio-encabezado h2 {
     display: flex;
     align-items: center;

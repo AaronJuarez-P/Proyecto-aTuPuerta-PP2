@@ -12,7 +12,8 @@ const {
     ESTADOS_TERMINALES,
     cancelarPedido,
     bloquearPagoDelPedido,
-    anularCobroEfectivo
+    anularCobroEfectivo,
+    totalAPagarSql
 } = require('../services/pedido.service');
 const { bloquearRepartidor } = require('../services/repartidor.service');
 const { obtenerUltimaUbicacionPedido } = require('../services/ubicacion.service');
@@ -239,8 +240,8 @@ const listarPedidosAdmin = async (req, res) => {
         );
 
         const [pedidos] = await database.query(
-            `SELECT pe.id, pe.estado, pe.metodo_pago, pe.total, pe.costo_envio,
-                    (pe.total + pe.costo_envio) AS total_a_pagar,
+            `SELECT pe.id, pe.estado, pe.metodo_pago, pe.total, pe.costo_envio, pe.propina,
+                    ${totalAPagarSql('pe')} AS total_a_pagar,
                     pe.comision, pe.motivo_cancelacion,
                     pe.created_at, pe.updated_at,
                     uc.nombre AS cliente, co.nombre AS comercio, ur.nombre AS repartidor,
@@ -282,6 +283,7 @@ const listarPedidosAdmin = async (req, res) => {
                     ...pedido,
                     total: Number(pedido.total),
                     costo_envio: Number(pedido.costo_envio),
+                    propina: Number(pedido.propina),
                     total_a_pagar: Number(pedido.total_a_pagar),
                     comision: Number(pedido.comision)
                 })),
@@ -314,8 +316,8 @@ const obtenerPedidoAdmin = async (req, res) => {
         }
 
         const [pedidos] = await database.query(
-            `SELECT pe.id, pe.estado, pe.metodo_pago, pe.total, pe.costo_envio,
-                    (pe.total + pe.costo_envio) AS total_a_pagar,
+            `SELECT pe.id, pe.estado, pe.metodo_pago, pe.total, pe.costo_envio, pe.propina,
+                    ${totalAPagarSql('pe')} AS total_a_pagar,
                     pe.comision, pe.distancia_km, pe.tiempo_estimado,
                     pe.direccion_entrega, pe.motivo_cancelacion, pe.created_at, pe.updated_at,
                     cl.id AS cliente_id, uc.nombre AS cliente_nombre, uc.email AS cliente_email,
@@ -388,6 +390,7 @@ const obtenerPedidoAdmin = async (req, res) => {
                     metodo_pago: pedido.metodo_pago,
                     total: Number(pedido.total),
                     costo_envio: Number(pedido.costo_envio),
+                    propina: Number(pedido.propina),
                     total_a_pagar: Number(pedido.total_a_pagar),
                     comision: Number(pedido.comision),
                     distancia_km: Number(pedido.distancia_km),

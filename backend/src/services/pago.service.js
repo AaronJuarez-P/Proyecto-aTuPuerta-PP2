@@ -61,12 +61,16 @@ const TIPOS_QUE_NO_SON_CREDITO = ['debit_card', 'prepaid_card', 'ticket', 'atm',
 //
 // costoEnvio es lo que paga el cliente por el viaje (pedidos.costo_envio). Va como un item
 // mas ("Envío", una unidad) porque MercadoPago cobra la suma de los items, y el webhook
-// compara ese monto con total + costo_envio. Con 0 no se agrega: MercadoPago rechaza los
-// items de precio 0.
+// compara ese monto con total + costo_envio + propina. Con 0 no se agrega: MercadoPago
+// rechaza los items de precio 0.
+//
+// propina (pedidos.propina) va por el mismo camino y por el mismo motivo: un item mas,
+// "Propina para el repartidor", si es mayor que 0. Si faltara, MercadoPago cobraria menos
+// de lo que el webhook espera y el pago se rechazaria por monto invalido.
 //
 // metodo es pedidos.metodo_pago. El numero de la tarjeta nunca pasa por este backend: lo
 // carga el cliente en la pagina de MercadoPago.
-const armarCuerpoPreferencia = ({ pedidoId, items, costoEnvio = 0, metodo = 'mercadopago' }) => {
+const armarCuerpoPreferencia = ({ pedidoId, items, costoEnvio = 0, propina = 0, metodo = 'mercadopago' }) => {
     const itemsMp = items.map((item) => ({
         id: String(item.producto_id),
         title: item.producto_nombre,
@@ -81,6 +85,16 @@ const armarCuerpoPreferencia = ({ pedidoId, items, costoEnvio = 0, metodo = 'mer
             title: 'Envío',
             quantity: 1,
             unit_price: Number(costoEnvio),
+            currency_id: MONEDA
+        });
+    }
+
+    if (Number(propina) > 0) {
+        itemsMp.push({
+            id: 'propina',
+            title: 'Propina para el repartidor',
+            quantity: 1,
+            unit_price: Number(propina),
             currency_id: MONEDA
         });
     }
@@ -107,9 +121,10 @@ const armarCuerpoPreferencia = ({ pedidoId, items, costoEnvio = 0, metodo = 'mer
 //
 // items: filas de items_pedido con el nombre del producto ya resuelto
 // costoEnvio: lo que paga el cliente por el viaje, aparte de los items
+// propina: lo que le deja al repartidor, aparte de los items y del envio
 // metodo: pedidos.metodo_pago ('mercadopago' o 'tarjeta_credito')
 // Devuelve { referenciaExterna, urlPago }
-const crearPreferencia = async ({ pedidoId, items, costoEnvio = 0, metodo = 'mercadopago' }) => {
+const crearPreferencia = async ({ pedidoId, items, costoEnvio = 0, propina = 0, metodo = 'mercadopago' }) => {
     if (esModoMock()) {
         return {
             referenciaExterna: `MOCK-${pedidoId}-${Date.now()}`,
@@ -120,7 +135,7 @@ const crearPreferencia = async ({ pedidoId, items, costoEnvio = 0, metodo = 'mer
     const preferencia = new Preference(obtenerCliente());
 
     const respuesta = await preferencia.create({
-        body: armarCuerpoPreferencia({ pedidoId, items, costoEnvio, metodo })
+        body: armarCuerpoPreferencia({ pedidoId, items, costoEnvio, propina, metodo })
     });
 
     // Con credenciales de prueba hay que mandar al cliente al sandbox_init_point.

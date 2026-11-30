@@ -53,6 +53,14 @@ const TEXTO_ORIGEN_RUTA = {
   estimado: 'Mapbox no respondió: la ruta es una estimación.',
 }
 
+// Lo que gana el repartidor por un pedido: la comisión, y la propina aparte si el cliente dejó
+// una. La propina va entera para él y no es parte de la comisión, por eso se muestran separadas.
+function textoGanancia(pedido) {
+  return pedido.propina > 0
+    ? `${formatearPrecio(pedido.comision)} + ${formatearPrecio(pedido.propina)} de propina`
+    : formatearPrecio(pedido.comision)
+}
+
 function mensajeErrorGps(error) {
   if (error.code === error.PERMISSION_DENIED) {
     return 'El navegador no tiene permiso para usar tu ubicación. Habilitalo para compartirla.'
@@ -139,6 +147,10 @@ export default function RepartidorAdmin() {
             <div className="repartidor-stat">
               <strong>{formatearPrecio(resumen.comisiones)}</strong>
               <span>Ganado en comisiones</span>
+            </div>
+            <div className="repartidor-stat">
+              <strong>{formatearPrecio(resumen.propinas)}</strong>
+              <span>Propinas</span>
             </div>
             <div className="repartidor-stat">
               <strong>{enCurso ? `#${enCurso.id}` : 'Ninguno'}</strong>
@@ -259,7 +271,7 @@ function PedidosDisponibles({ alTomar }) {
                 </div>
                 <div>
                   <span><Wallet size={14} /> Ganás</span>
-                  <strong>{formatearPrecio(pedido.comision)}</strong>
+                  <strong>{textoGanancia(pedido)}</strong>
                 </div>
                 {pedido.metodo_pago === 'efectivo' && (
                   <div>
@@ -442,10 +454,11 @@ function PedidoEnCurso({ pedido, alTerminar }) {
 
     try {
       await confirmarEntrega(pedido.id, { codigo, ...(ultimaPosicion.current ?? {}) })
-      // Con efectivo el repartidor se llevo la plata del cliente: queda dicho cuanto cobro
+      // Con efectivo el repartidor se llevo la plata del cliente: queda dicho cuanto cobro (que
+      // ya incluye la propina, porque total_a_pagar la suma)
       avisar(pedido.metodo_pago === 'efectivo'
-        ? `¡Entregado! Cobraste ${formatearPrecio(pedido.total_a_pagar)} en efectivo y sumaste ${formatearPrecio(pedido.comision)}.`
-        : `¡Entregado! Sumaste ${formatearPrecio(pedido.comision)}.`)
+        ? `¡Entregado! Cobraste ${formatearPrecio(pedido.total_a_pagar)} en efectivo y sumaste ${textoGanancia(pedido)}.`
+        : `¡Entregado! Sumaste ${textoGanancia(pedido)}.`)
       alTerminar()
     } catch (error) {
       setErrorEntrega(error.message)
@@ -488,7 +501,7 @@ function PedidoEnCurso({ pedido, alTerminar }) {
           </div>
           <div>
             <span><Wallet size={14} /> Ganás</span>
-            <strong>{formatearPrecio(pedido.comision)}</strong>
+            <strong>{textoGanancia(pedido)}</strong>
           </div>
           {pedido.metodo_pago === 'efectivo' && (
             <div>
@@ -638,7 +651,7 @@ function Historial({ entregas, alCambiarPagina }) {
                   <td>{entrega.comercio}</td>
                   <td>{entrega.cliente}</td>
                   <td>{formatearDistancia(entrega.distancia_km)}</td>
-                  <td>{formatearPrecio(entrega.comision)}</td>
+                  <td>{textoGanancia(entrega)}</td>
                   <td>
                     <button type="button" className="boton boton-secundario boton-chico" onClick={() => setReclamo(entrega.id)}>
                       Reclamar
