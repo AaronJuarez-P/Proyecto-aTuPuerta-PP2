@@ -1,0 +1,440 @@
+{
+  "Bv. Gálvez 1560|SF": {
+    "direccion": "Bv. Gálvez 1560, Santa Fe",
+    "lat": -31.6380761,
+    "lon": -60.6918859,
+    "georef": "BV GALVEZ 1560, La Capital, Santa Fe"
+  },
+  "Av. Freyre 2210|SF": {
+    "direccion": "Av. Freyre 2210, Santa Fe",
+    "lat": -31.6477772,
+    "lon": -60.7192195,
+    "georef": "AV FREYRE 2210, La Capital, Santa Fe"
+  },
+  "Av. 7 de Marzo 1800|ST": {
+    "direccion": "Av. 7 de Marzo 1800, Santo Tomé",
+    "lat": -31.6670383,
+    "lon": -60.7598887,
+    "georef": "AV 7 DE MARZO 1800, La Capital, Santa Fe"
+  },
+  "Sarmiento 2300|ST": {
+    "direccion": "Sarmiento 2300, Santo Tomé",
+    "lat": -31.6612592,
+    "lon": -60.7641488,
+    "georef": "SARMIENTO 2300, La Capital, Santa Fe"
+  },
+  "Hipólito Yrigoyen 2650|SF": {
+    "direccion": "Hipólito Yrigoyen 2650, Santa Fe",
+    "lat": -31.6420757,
+    "lon": -60.7060065,
+    "georef": "HIPOLITO YRIGOYEN 2650, La Capital, Santa Fe"
+  },
+  "Belgrano 2300|ST": {
+    "direccion": "Belgrano 2300, Santo Tomé",
+    "lat": -31.6687838,
+    "lon": -60.761337,
+    "georef": "BELGRANO 2300, La Capital, Santa Fe"
+  },
+  "Hipólito Yrigoyen 2300|ST": {
+    "direccion": "Hipólito Yrigoyen 2300, Santo Tomé",
+    "lat": -31.6684343,
+    "lon": -60.7639809,
+    "georef": "HIPOLITO YRIGOYEN 2300, La Capital, Santa Fe"
+  },
+  "Av. Aristóbulo del Valle 7240|SF": {
+    "direccion": "Av. Aristóbulo del Valle 7240, Santa Fe",
+    "lat": -31.6017527,
+    "lon": -60.6919734,
+    "georef": "AV ARISTOBULO DEL VALLE 7240, La Capital, Santa Fe"
+  },
+  "Salta 3410|SF": {
+    "direccion": "Salta 3410, Santa Fe",
+    "lat": -31.64816,
+    "lon": -60.7180478,
+    "georef": "SALTA 3410, La Capital, Santa Fe"
+  },
+  "Av. 7 de Marzo 2300|ST": {
+    "direccion": "Av. 7 de Marzo 2300, Santo Tomé",
+    "lat": -31.6663935,
+    "lon": -60.7651662,
+    "georef": "AV 7 DE MARZO 2300, La Capital, Santa Fe"
+  },
+  "Rivadavia 1800|ST": {
+    "direccion": "Rivadavia 1800, Santo Tomé",
+    "lat": -31.6631843,
+    "lon": -60.7634423,
+    "georef": "RIVADAVIA 1800, La Capital, Santa Fe"
+  },
+  "Rivadavia 2780|SF": {
+    "direccion": "Rivadavia 2780, Santa Fe",
+    "lat": -31.6439593,
+    "lon": -60.7035202,
+    "georef": "RIVADAVIA 2780, La Capital, Santa Fe"
+  },
+  "25 de Mayo 2455|SF": {
+    "direccion": "25 de Mayo 2455, Santa Fe",
+    "lat": -31.6474897,
+    "lon": -60.7060621,
+    "georef": "25 DE MAYO 2455, La Capital, Santa Fe"
+  },
+  "San Martín 2300|ST": {
+    "direccion": "San Martín 2300, Santo Tomé",
+    "lat": -31.6639299,
+    "lon": -60.7646926,
+    "georef": "SAN MARTIN 2300, La Capital, Santa Fe"
+  },
+  "Libertad 1800|ST": {
+    "direccion": "Libertad 1800, Santo Tomé",
+    "lat": -31.663809,
+    "lon": -60.7592562,
+    "georef": "LIBERTAD 1800, La Capital, Santa Fe"
+  },
+  "Bv. Pellegrini 2850|SF": {
+    "direccion": "Bv. Pellegrini 2850, Santa Fe",
+    "lat": -31.6349579,
+    "lon": -60.7064782,
+    "georef": "BV PELLEGRINI 2850, La Capital, Santa Fe"
+  },
+  "Mendoza 2660|SF": {
+    "direccion": "Mendoza 2660, Santa Fe",
+    "lat": -31.6489191,
+    "lon": -60.7081884,
+    "georef": "MENDOZA 2660, La Capital, Santa Fe"
+  },
+  "Mariano Moreno 1800|ST": {
+    "direccion": "Mariano Moreno 1800, Santo Tomé",
+    "lat": -31.6628786,
+    "lon": -60.7655486,
+    "georef": "MARIANO MORENO 1800, La Capital, Santa Fe"
+  },
+  "Alvear 2300|ST": {
+    "direccion": "Alvear 2300, Santo Tomé",
+    "lat": -31.6678162,
+    "lon": -60.7657912,
+    "georef": "ALVEAR 2300, La Capital, Santa Fe"
+  },
+  "Urquiza 2650|SF": {
+    "direccion": "Urquiza 2650, Santa Fe",
+    "lat": -31.6437287,
+    "lon": -60.7125221,
+    "georef": "URQUIZA 2650, La Capital, Santa Fe"
+  },
+  "Falucho 2300|ST": {
+    "direccion": "Falucho 2300, Santo Tomé",
+    "lat": -31.6694968,
+    "lon": -60.7559334,
+    "georef": "FALUCHO 2300, La Capital, Santa Fe"
+  },
+  "Bv. Gálvez 2100|SF": {
+    "direccion": "Bv. Gálvez 2100, Santa Fe",
+    "lat": -31.6366956,
+    "lon": -60.697571,
+    "georef": "BV GALVEZ 2100, La Capital, Santa Fe"
+  },
+  "Av. Peñaloza 5150|SF": {
+    "direccion": "Av. Peñaloza 5150, Santa Fe",
+    "lat": -31.6173992,
+    "lon": -60.7133539,
+    "georef": "AV PENALOZA 5150, La Capital, Santa Fe"
+  },
+  "San Martín 1800|ST": {
+    "direccion": "San Martín 1800, Santo Tomé",
+    "lat": -31.6647053,
+    "lon": -60.7594322,
+    "georef": "SAN MARTIN 1800, La Capital, Santa Fe"
+  },
+  "Entre Ríos 1800|ST": {
+    "direccion": "Entre Ríos 1800, Santo Tomé",
+    "lat": -31.6622357,
+    "lon": -60.7697293,
+    "georef": "ENTRE RIOS 1800, La Capital, Santa Fe"
+  },
+  "San Martín 2550|SF": {
+    "direccion": "San Martín 2550, Santa Fe",
+    "lat": -31.6462239,
+    "lon": -60.7064729,
+    "georef": "SAN MARTIN 2550, La Capital, Santa Fe"
+  },
+  "Avellaneda 1800|ST": {
+    "direccion": "Avellaneda 1800, Santo Tomé",
+    "lat": -31.6629173,
+    "lon": -60.7590802,
+    "georef": "AVELLANEDA 1800, La Capital, Santa Fe"
+  },
+  "9 de Julio 2540|SF": {
+    "direccion": "9 de Julio 2540, Santa Fe",
+    "lat": -31.6457417,
+    "lon": -60.7090243,
+    "georef": "9 DE JULIO 2540, La Capital, Santa Fe"
+  },
+  "Bv. Gálvez 2390|SF": {
+    "direccion": "Bv. Gálvez 2390, Santa Fe",
+    "lat": -31.6361385,
+    "lon": -60.700989,
+    "georef": "BV GALVEZ 2390, La Capital, Santa Fe"
+  },
+  "Sarmiento 1800|ST": {
+    "direccion": "Sarmiento 1800, Santo Tomé",
+    "lat": -31.6620165,
+    "lon": -60.7589042,
+    "georef": "SARMIENTO 1800, La Capital, Santa Fe"
+  },
+  "Av. Freyre 2680|SF": {
+    "direccion": "Av. Freyre 2680, Santa Fe",
+    "lat": -31.6423991,
+    "lon": -60.7176881,
+    "georef": "AV FREYRE 2680, La Capital, Santa Fe"
+  },
+  "San Martín 2610|SF": {
+    "direccion": "San Martín 2610, Santa Fe",
+    "lat": -31.6455502,
+    "lon": -60.7062619,
+    "georef": "SAN MARTIN 2610, La Capital, Santa Fe"
+  },
+  "25 de Mayo 2680|SF": {
+    "direccion": "25 de Mayo 2680, Santa Fe",
+    "lat": -31.6448344,
+    "lon": -60.7053424,
+    "georef": "25 DE MAYO 2680, La Capital, Santa Fe"
+  },
+  "Belgrano 1800|ST": {
+    "direccion": "Belgrano 1800, Santo Tomé",
+    "lat": -31.6636495,
+    "lon": -60.7602987,
+    "georef": "BELGRANO 1800, La Capital, Santa Fe"
+  },
+  "Lisandro de la Torre 1800|ST": {
+    "direccion": "Lisandro de la Torre 1800, Santo Tomé",
+    "lat": -31.6802692,
+    "lon": -60.7627384,
+    "georef": "LISANDRO DE LA TORRE 1800, La Capital, Santa Fe"
+  },
+  "Mendoza 2790|SF": {
+    "direccion": "Mendoza 2790, Santa Fe",
+    "lat": -31.6485102,
+    "lon": -60.709747,
+    "georef": "MENDOZA 2790, La Capital, Santa Fe"
+  },
+  "Córdoba 1800|ST": {
+    "direccion": "Córdoba 1800, Santo Tomé",
+    "lat": -31.6625684,
+    "lon": -60.7676443,
+    "georef": "CORDOBA 1800, La Capital, Santa Fe"
+  },
+  "Av. Aristóbulo del Valle 7580|SF": {
+    "direccion": "Av. Aristóbulo del Valle 7580, Santa Fe",
+    "lat": -31.5984989,
+    "lon": -60.6918646,
+    "georef": "AV ARISTOBULO DEL VALLE 7580, La Capital, Santa Fe"
+  },
+  "Salta 2950|SF": {
+    "direccion": "Salta 2950, Santa Fe",
+    "lat": -31.6493377,
+    "lon": -60.7121262,
+    "georef": "SALTA 2950, La Capital, Santa Fe"
+  },
+  "Alberdi 1800|ST": {
+    "direccion": "Alberdi 1800, Santo Tomé",
+    "lat": -31.6821516,
+    "lon": -60.7631546,
+    "georef": "ALBERDI 1800, La Capital, Santa Fe"
+  },
+  "San Martín 2490|SF": {
+    "direccion": "San Martín 2490, Santa Fe",
+    "lat": -31.6468933,
+    "lon": -60.7066843,
+    "georef": "SAN MARTIN 2490, La Capital, Santa Fe"
+  },
+  "9 de Julio 2860|SF": {
+    "direccion": "9 de Julio 2860, Santa Fe",
+    "lat": -31.6421788,
+    "lon": -60.7079828,
+    "georef": "9 DE JULIO 2860, La Capital, Santa Fe"
+  },
+  "Castelli 1800|ST": {
+    "direccion": "Castelli 1800, Santo Tomé",
+    "lat": -31.6630246,
+    "lon": -60.7645112,
+    "georef": "CASTELLI 1800, La Capital, Santa Fe"
+  },
+  "Francia 2410|SF": {
+    "direccion": "Francia 2410, Santa Fe",
+    "lat": -31.6458636,
+    "lon": -60.714561,
+    "georef": "FRANCIA 2410, La Capital, Santa Fe"
+  },
+  "Urquiza 2300|ST": {
+    "direccion": "Urquiza 2300, Santo Tomé",
+    "lat": -31.6603541,
+    "lon": -60.7639358,
+    "georef": "URQUIZA 2300, La Capital, Santa Fe"
+  },
+  "Mendoza 3120|SF": {
+    "direccion": "Mendoza 3120, Santa Fe",
+    "lat": -31.6474046,
+    "lon": -60.7138609,
+    "georef": "MENDOZA 3120, La Capital, Santa Fe"
+  },
+  "Salta 2780|SF": {
+    "direccion": "Salta 2780, Santa Fe",
+    "lat": -31.6497389,
+    "lon": -60.7099748,
+    "georef": "SALTA 2780, La Capital, Santa Fe"
+  },
+  "Urquiza 3010|SF": {
+    "direccion": "Urquiza 3010, Santa Fe",
+    "lat": -31.6397192,
+    "lon": -60.71138,
+    "georef": "URQUIZA 3010, La Capital, Santa Fe"
+  },
+  "Francia 2980|SF": {
+    "direccion": "Francia 2980, Santa Fe",
+    "lat": -31.6397937,
+    "lon": -60.7128687,
+    "georef": "FRANCIA 2980, La Capital, Santa Fe"
+  },
+  "9 de Julio 3140|SF": {
+    "direccion": "9 de Julio 3140, Santa Fe",
+    "lat": -31.6390222,
+    "lon": -60.7070402,
+    "georef": "9 DE JULIO 3140, La Capital, Santa Fe"
+  },
+  "Bv. Gálvez 1840|SF": {
+    "direccion": "Bv. Gálvez 1840, Santa Fe",
+    "lat": -31.6374297,
+    "lon": -60.6948368,
+    "georef": "BV GALVEZ 1840, La Capital, Santa Fe"
+  },
+  "Av. Freyre 2450|SF": {
+    "direccion": "Av. Freyre 2450, Santa Fe",
+    "lat": -31.6444832,
+    "lon": -60.7182729,
+    "georef": "AV FREYRE 2450, La Capital, Santa Fe"
+  },
+  "Hipólito Yrigoyen 2980|SF": {
+    "direccion": "Hipólito Yrigoyen 2980, Santa Fe",
+    "lat": -31.6413322,
+    "lon": -60.7102314,
+    "georef": "HIPOLITO YRIGOYEN 2980, La Capital, Santa Fe"
+  },
+  "25 de Mayo 3050|SF": {
+    "direccion": "25 de Mayo 3050, Santa Fe",
+    "lat": -31.6407922,
+    "lon": -60.7040838,
+    "georef": "25 DE MAYO 3050, La Capital, Santa Fe"
+  },
+  "Rivadavia 3010|SF": {
+    "direccion": "Rivadavia 3010, Santa Fe",
+    "lat": -31.6415631,
+    "lon": -60.702781,
+    "georef": "RIVADAVIA 3010, La Capital, Santa Fe"
+  },
+  "Lisandro de la Torre 3300|SF": {
+    "direccion": "Lisandro de la Torre 3300, Santa Fe",
+    "lat": -31.649624,
+    "lon": -60.7170025,
+    "georef": "LISANDRO DE LA TORRE 3300, La Capital, Santa Fe"
+  },
+  "Sarmiento 2040|ST": {
+    "direccion": "Sarmiento 2040, Santo Tomé",
+    "lat": -31.6616449,
+    "lon": -60.7614307,
+    "georef": "SARMIENTO 2040, La Capital, Santa Fe"
+  },
+  "Belgrano 1560|ST": {
+    "direccion": "Belgrano 1560, Santo Tomé",
+    "lat": -31.6614976,
+    "lon": -60.7598605,
+    "georef": "BELGRANO 1560, La Capital, Santa Fe"
+  },
+  "San Martín 2520|ST": {
+    "direccion": "San Martín 2520, Santo Tomé",
+    "lat": -31.6636807,
+    "lon": -60.767024,
+    "georef": "SAN MARTIN 2520, La Capital, Santa Fe"
+  },
+  "Av. 7 de Marzo 2040|ST": {
+    "direccion": "Av. 7 de Marzo 2040, Santo Tomé",
+    "lat": -31.666724,
+    "lon": -60.7626963,
+    "georef": "AV 7 DE MARZO 2040, La Capital, Santa Fe"
+  },
+  "Rivadavia 2300|ST": {
+    "direccion": "Rivadavia 2500, Santo Tomé",
+    "lat": -31.6702428,
+    "lon": -60.7654298,
+    "georef": "RIVADAVIA 2500, La Capital, Santa Fe"
+  },
+  "Alberdi 2040|ST": {
+    "direccion": "Alberdi 2040, Santo Tomé",
+    "lat": -31.6817219,
+    "lon": -60.765745,
+    "georef": "ALBERDI 2040, La Capital, Santa Fe"
+  },
+  "Lisandro de la Torre 2040|ST": {
+    "direccion": "Lisandro de la Torre 2040, Santo Tomé",
+    "lat": -31.6799395,
+    "lon": -60.7654527,
+    "georef": "LISANDRO DE LA TORRE 2040, La Capital, Santa Fe"
+  },
+  "Entre Ríos 2040|ST": {
+    "direccion": "Entre Ríos 2140, Santo Tomé",
+    "lat": -31.6663621,
+    "lon": -60.7702915,
+    "georef": "ENTRE RIOS 2140, La Capital, Santa Fe"
+  },
+  "Libertad 2040|ST": {
+    "direccion": "Libertad 2040, Santo Tomé",
+    "lat": -31.6663986,
+    "lon": -60.759765,
+    "georef": "LIBERTAD 2040, La Capital, Santa Fe"
+  },
+  "Mariano Moreno 2040|ST": {
+    "direccion": "Mariano Moreno 2040, Santo Tomé",
+    "lat": -31.6655209,
+    "lon": -60.7660694,
+    "georef": "MARIANO MORENO 2040, La Capital, Santa Fe"
+  },
+  "Córdoba 2040|ST": {
+    "direccion": "Córdoba 2040, Santo Tomé",
+    "lat": -31.6651789,
+    "lon": -60.7682044,
+    "georef": "CORDOBA 2040, La Capital, Santa Fe"
+  },
+  "Hipólito Yrigoyen 2540|ST": {
+    "direccion": "Hipólito Yrigoyen 2540, Santo Tomé",
+    "lat": -31.6707556,
+    "lon": -60.7644665,
+    "georef": "HIPOLITO YRIGOYEN 2540, La Capital, Santa Fe"
+  },
+  "Av. Gral. López 2980|SF": {
+    "direccion": "Av. Gral. López 2980, Santa Fe",
+    "lat": -31.6561704,
+    "lon": -60.7146269,
+    "georef": "AV GRL LOPEZ 2980, La Capital, Santa Fe"
+  },
+  "Av. Gral. López 3250|SF": {
+    "direccion": "Av. Gral. López 3250, Santa Fe",
+    "lat": -31.6555722,
+    "lon": -60.7181584,
+    "georef": "AV GRL LOPEZ 3250, La Capital, Santa Fe"
+  },
+  "7 de Marzo 2800|ST": {
+    "direccion": "7 de Marzo 2800, Santo Tomé",
+    "lat": -31.6658989,
+    "lon": -60.7701865,
+    "georef": "7 DE MARZO 2800, La Capital, Santa Fe"
+  },
+  "Av. Gral. López 2650|SF": {
+    "direccion": "Av. Gral. López 2650, Santa Fe",
+    "lat": -31.6569639,
+    "lon": -60.7103533,
+    "georef": "AV GRL LOPEZ 2650, La Capital, Santa Fe"
+  },
+  "Castelli 2800|ST": {
+    "direccion": "Castelli 2800, Santo Tomé",
+    "lat": -31.6731687,
+    "lon": -60.7670144,
+    "georef": "CASTELLI 2800, La Capital, Santa Fe"
+  }
+}

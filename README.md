@@ -135,6 +135,43 @@ Con el `.env.example` tal cual, nada depende de cuentas externas:
 - Los logos y las fotos de los productos se guardan en el disco del backend
   (`backend/uploads/`), así que andan sin internet y sin ninguna cuenta.
 
+### Datos para la presentación (50 comercios)
+
+La semilla trae solo dos comercios y un catálogo así se ve vacío. `backend/scripts/demo/` carga **50
+comercios de 15 rubros**, repartidos entre Santa Fe y Santo Tomé, con sus productos (551), logos, fotos,
+horarios de atención y un historial de dos meses (650 pedidos entregados o cancelados, 355
+calificaciones y 27 favoritos), para que el catálogo, las ventas de cada comercio y las estadísticas del
+administrador no arranquen en cero.
+
+```sh
+cd backend
+node scripts/demo/cargar-demo.js              # muestra qué borraría y qué cargaría, sin tocar nada
+node scripts/demo/cargar-demo.js --confirmar  # borra y carga, en una sola transacción
+```
+
+**Qué borra:** todos los comercios y, como un pedido no puede existir sin su comercio, **todos los
+pedidos** (con sus pagos, calificaciones y auditoría), los reclamos de esos pedidos y todas las
+notificaciones. Quedan los clientes, los repartidores, los administradores y los carritos (vacíos).
+**Hacé un respaldo antes** (`mysqldump` de la base y una copia de `backend/uploads`). Si algo falla, no se
+carga nada.
+
+- Se puede correr las veces que se quiera: con la misma hora da siempre la misma base (los comercios y las
+  cuentas se reconocen por el correo). El historial llega hasta una hora antes de "ahora": para que el mes
+  en curso de las estadísticas no arranque en cero el día de la presentación, conviene correrlo ese mismo
+  día (tarda un par de segundos). `--ahora=AAAA-MM-DDTHH:MM` fija la hora, `--base=<nombre>` aborta si la
+  base conectada se llama distinto y `--validar` solo revisa los datos y las imágenes, sin conectarse.
+- Las cuentas de la demo (contraseña `Test1234!`; los comercios entran con su correo **y su CUIL**) quedan
+  en [`backend/scripts/demo/cuentas-demo.md`](backend/scripts/demo/cuentas-demo.md). Librería del Sur y
+  Ferretería Central siguen siendo las de la semilla (mismo correo y CUIL, sin horario: siempre se les
+  puede pedir). María tiene cinco pedidos (tres entregados sin calificar, para calificar en vivo; uno ya
+  calificado y uno cancelado) y tres favoritos.
+- Los datos están en `backend/scripts/demo/datos/` (comercios, catálogos por rubro y personas) y las
+  coordenadas, en `datos/direcciones.json`, resueltas una sola vez con Georef (`resolver-direcciones.js`).
+  Las imágenes (`backend/scripts/demo/imagenes/`) las dibuja `generar-imagenes.js` con el Chrome de la
+  compu y `puppeteer-core`, que no es una dependencia del backend
+  (`PUPPETEER_CORE=<ruta> node scripts/demo/generar-imagenes.js`). `node scripts/demo/prueba-demo.js`
+  prueba las reglas de los datos y del generador de pedidos, sin servidor ni base.
+
 Cómo funciona el front por dentro (estructura, rutas, sesión) está en
 [`frontend/README.md`](frontend/README.md).
 
