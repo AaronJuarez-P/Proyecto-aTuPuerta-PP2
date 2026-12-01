@@ -1,7 +1,9 @@
 import { Link } from 'react-router'
 import { Check, CircleUser, DoorOpen, MapPin, Motorbike, Repeat, Search, ShoppingCart, Store } from 'lucide-react'
 import { IconoRubro } from '../../components/Comunes/Comunes'
+import { useRubros } from '../../hooks/useRubros'
 import { tonoDeCategoria } from '../../utils/categorias'
+import { plural } from '../../utils/formato'
 import './Landing.css'
 
 // El ícono y el tono de cada rubro salen de la categoría (utils/categorias.js), como en las
@@ -15,7 +17,7 @@ const categories = [
 ]
 
 const steps = [
-  { icon: Search, title: 'Explorá comercios', description: 'Supermercados, librerías, ferreterías y tiendas de ropa en tu zona.' },
+  { icon: Search, title: 'Explorá comercios', description: 'Supermercados, farmacias, librerías y muchos rubros más en tu zona.' },
   { icon: ShoppingCart, title: 'Armá tu pedido', description: 'Seleccioná productos y confirmá la entrega a tu dirección.' },
   { icon: MapPin, title: 'Seguí tu entrega', description: 'Consultá el estado de tu pedido y el recorrido del repartidor.' },
   { icon: DoorOpen, title: 'Recibí en casa', description: 'Tus comercios de siempre, ahora a tu puerta.' },
@@ -28,6 +30,8 @@ const roles = [
 ]
 
 export default function Landing() {
+  const rubros = useRubros()
+
   return (
     <>
       <a className="skip-link" href="#contenido">Saltar al contenido</a>
@@ -46,7 +50,9 @@ export default function Landing() {
 
         <div className="benefits-bar" aria-label="Propuesta de ATuPuerta">
           <div><strong>Local</strong><span>Comercios de tu barrio</span></div>
-          <div><strong>4 rubros</strong><span>Más que comida</span></div>
+          {/* Los rubros se cuentan de los comercios activos, como los chips de /comercios. Mientras
+              carga, si la API falla o si no hay comercios, va sin número: nunca uno que no es. */}
+          <div><strong>{rubros.datos?.length ? plural(rubros.datos.length, 'rubro') : 'Muchos rubros'}</strong><span>Más que comida</span></div>
           <div><strong><MapPin size={18} /> Seguimiento</strong><span>Tu pedido, paso a paso</span></div>
           <div><strong><Repeat size={18} /> Repetí</strong><span>Volvé a pedir tus favoritos</span></div>
         </div>

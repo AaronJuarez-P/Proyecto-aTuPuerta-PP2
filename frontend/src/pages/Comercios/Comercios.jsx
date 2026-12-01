@@ -7,6 +7,7 @@ import { Cargando, EstadoVacio, IconoRubro, MensajeError, MiniaturaRubro, Pagina
 import { Estrellas } from '../../components/Estrellas/Estrellas'
 import { useCarga } from '../../hooks/useCarga'
 import { useFavoritos } from '../../hooks/useFavoritos'
+import { useRubros } from '../../hooks/useRubros'
 import { formatearPrecio, plural } from '../../utils/formato'
 import { urlImagen } from '../../utils/imagenes'
 import './Comercios.css'
@@ -33,10 +34,7 @@ export default function Comercios() {
   const favoritos = useFavoritos()
 
   // Las categorías salen de los comercios que existen, no de una lista fija
-  const categorias = useCarga(async () => {
-    const { comercios } = await listarComercios({ limite: 100 })
-    return [...new Set(comercios.map((comercio) => comercio.categoria))].sort((a, b) => a.localeCompare(b, 'es'))
-  }, [])
+  const categorias = useRubros()
 
   // Con el chip "Favoritos" la grilla sale de los favoritos del cliente, con los mismos
   // filtros. Sin sesión de cliente no hay nada que pedir.
